@@ -1,5 +1,7 @@
 export CLOUDSDK_CORE_PROJECT=hpml-project-514602
 
+IMAGE=vllm/vllm-tpu:v0.33.0
+
 PROFILES=(v5e v6e)
 
 profile() {
