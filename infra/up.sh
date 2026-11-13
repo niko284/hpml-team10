@@ -6,6 +6,10 @@ source common.sh
 profile "${1:?usage: up.sh <v5e|v6e> [max-run-duration, default 4h]}"
 name="$(owner)-$1"
 
+metadata="team10-image=$IMAGE,team10-accelerator=$ACCELERATOR,team10-fork-branch=$FORK_BRANCH"
+[[ -z $VLLM_FORK ]] || metadata+=",team10-vllm-fork=$VLLM_FORK"
+[[ -z $TPU_INFERENCE_FORK ]] || metadata+=",team10-tpu-inference-fork=$TPU_INFERENCE_FORK"
+
 gcloud alpha compute tpus queued-resources create "$name" \
   --node-id="$name" \
   --zone="$ZONE" \
@@ -15,7 +19,8 @@ gcloud alpha compute tpus queued-resources create "$name" \
   --max-run-duration="${2:-4h}" \
   --internal-ips \
   --scopes=https://www.googleapis.com/auth/cloud-platform \
-  --metadata-from-file=startup-script=vm_setup.sh
+  --metadata="$metadata" \
+  --metadata-from-file=startup-script=vm_setup.sh,team10-serve=serve.sh,team10-save=save.sh
 
 while true; do
   state=$(gcloud alpha compute tpus queued-resources describe "$name" --zone="$ZONE" --format='value(state.state)')
@@ -28,4 +33,4 @@ while true; do
 done
 
 echo "$name is up. Setup is finished once /data/ready exists on the VM."
-echo "gcloud alpha compute tpus tpu-vm ssh $name --zone=$ZONE --tunnel-through-iap"
+echo "connect: infra/ssh.sh $name    then on the VM: serve Qwen3-4B --max-model-len 8192"
