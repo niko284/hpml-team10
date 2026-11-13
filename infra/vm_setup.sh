@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Startup script: runs as root on every boot of the TPU VM.
-# up.sh passes team10-image, team10-accelerator, team10-serve and team10-save as metadata.
+# up.sh passes team10-* metadata: image, accelerator, fork-branch, serve and save,
+# plus vllm-fork and tpu-inference-fork once those are set in common.sh.
 set -euo pipefail
 export HOME=/root  # startup scripts run without HOME; root's docker config must land in /root/.docker
 
@@ -33,6 +34,18 @@ sync_down() {
 }
 sync_down gs://hpml-team10/hf /data/hf
 sync_down "$CACHE" /data/xla-cache
+
+# Forks for `serve --dev`. Root clones them; any user may edit and `git pull`.
+clone_fork() {  # $1 = metadata key, $2 = target dir
+  local url
+  url=$(md "$1" || true)
+  [[ -n $url ]] || return 0
+  git clone --quiet --filter=blob:none --branch "$(md team10-fork-branch)" "$url" "$2"
+  chmod -R a+rwX "$2"
+}
+git config --system --add safe.directory '*'
+clone_fork team10-vllm-fork /data/src/vllm
+clone_fork team10-tpu-inference-fork /data/src/tpu_inference
 
 wait "$pull"
 touch /data/ready

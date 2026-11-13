@@ -2,6 +2,11 @@ export CLOUDSDK_CORE_PROJECT=hpml-project-514602
 
 IMAGE=vllm/vllm-tpu:v0.33.0
 
+# Forks cloned to /data/src on the VM for `serve --dev`; leave empty until they exist.
+FORK_BRANCH=team10
+VLLM_FORK=
+TPU_INFERENCE_FORK=
+
 PROFILES=(v5e v6e)
 
 profile() {
