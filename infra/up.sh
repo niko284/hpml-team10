@@ -6,6 +6,10 @@ source common.sh
 profile "${1:?usage: up.sh <v5e|v6e> [max-run-duration, default 4h]}"
 name="$(owner)-$1"
 
+metadata="team10-image=$IMAGE,team10-accelerator=$ACCELERATOR,team10-fork-branch=$FORK_BRANCH"
+[[ -z $VLLM_FORK ]] || metadata+=",team10-vllm-fork=$VLLM_FORK"
+[[ -z $TPU_INFERENCE_FORK ]] || metadata+=",team10-tpu-inference-fork=$TPU_INFERENCE_FORK"
+
 gcloud alpha compute tpus queued-resources create "$name" \
   --node-id="$name" \
   --zone="$ZONE" \
@@ -15,7 +19,7 @@ gcloud alpha compute tpus queued-resources create "$name" \
   --max-run-duration="${2:-4h}" \
   --internal-ips \
   --scopes=https://www.googleapis.com/auth/cloud-platform \
-  --metadata="team10-image=$IMAGE,team10-accelerator=$ACCELERATOR" \
+  --metadata="$metadata" \
   --metadata-from-file=startup-script=vm_setup.sh,team10-serve=serve.sh,team10-save=save.sh
 
 while true; do
