@@ -53,7 +53,7 @@ def chat(base_url, model, messages, job_id, is_last_step, max_tokens):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--base-url", default="http://localhost:8000")
-    p.add_argument("--model", default="Qwen/Qwen3-4B")
+    p.add_argument("--model", default="Qwen3-4B")
     p.add_argument("--job-id", default="smoke-job-0")
     p.add_argument("--tool-seconds", type=float, default=1.0,
                    help="simulated tool latency; Continuum pins for 2s")

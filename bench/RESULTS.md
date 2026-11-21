@@ -3,7 +3,9 @@
 Each entry states: date, git commit, hardware, model + KV-cache size, workload (trace, source, sessions,
 seed, context cap, gap model), load, command, and the path of its run summaries. Versions and checksums are in `docs/DATA.md`.
 
-All runs so far are on GPU (RTX 5080); TPU runs are planned later with the same harness.
+The pilot below ran on an RTX 5080 with vllm-continuum (vLLM v0.10.2). Later entries come from Google
+Cloud GPU / TPU VMs with the team's vLLM fork; their summaries are in `gs://hpml-team10/results/runs/`, and
+each run's `run_info.json` records device, image and commits.
 
 **Harness checks (not results):**
 - `runs/test_continuum/replay_r1`, `replay_r2`: reproducibility. Two cold runs of the same 4 sessions gave

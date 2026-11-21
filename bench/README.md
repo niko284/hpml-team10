@@ -12,9 +12,10 @@ recompute** a paused agent's KV cache, using replays of real agent traces.
 | CPU offloading | planned |
 | Cost-based keep / offload / recompute controller | planned |
 
-**Hardware:** current results are from one NVIDIA RTX 5080 (16 GB). The same harness is planned to run on
-TPU later (vLLM with the tpu-inference backend). Prompts are pre-tokenized and tool gaps are deterministic,
-so both platforms replay byte-identical workloads.
+**Hardware:** the pilot in `RESULTS.md` ran on one NVIDIA RTX 5080 (16 GB) with the original
+vllm-continuum fork (vLLM v0.10.2). From now on every run uses Google Cloud GPU and TPU VMs with the team's
+vLLM fork (see the repository README). Prompts are pre-tokenized and tool gaps are deterministic, so both
+platforms replay byte-identical workloads.
 
 ## How it works
 
@@ -34,28 +35,20 @@ TraceLab tool latencies ─► build_gap_model.py ─┘ sessions,              
 - **Cache metrics:** cache hits are compared with an oracle that never evicts, which gives reuse
   efficiency and prefill amplification.
 
-## Repository layout
+## Layout
 
 | Path | |
 |---|---|
-| `SETUP.md` | install, run, what every run records, gotchas |
+| `prepare_traces.sh` | on a VM: build the pre-tokenized trace in `/data/traces` (pinned dataset revision, checksums) |
+| `sweep.sh` | on a VM: policy x concurrency sweep, fresh `serve --dev` server per run, then `compare.py` |
+| `scripts/` | `prepare_traces.py`, `build_gap_model.py`, `replay.py`, `compare.py`, `smoke_test.py` |
 | `RESULTS.md` | results log: one entry per experiment with commit, hardware, workload, command |
 | `docs/DATA.md` | provenance: hardware, software versions, model snapshot, dataset revisions, checksums, licenses |
-| `docs/CONTINUUM.md` | how the public Continuum code behaves (vs. the paper) and what our patch changes |
-| `scripts/` | `serve.sh` (server start/stop + `server_info.json`), `prepare_traces.py`, `build_gap_model.py`, `replay.py`, `sweep.sh`, `compare.py`, `smoke_test.py` |
-| `patches/` | the one change applied to the Continuum fork |
+| `docs/CONTINUUM.md` | how the public Continuum code behaves (vs. the paper) |
 | `data/gap_models/` | TraceLab-derived tool-latency model (committed, 51 KB) |
-| `runs/` | per-run `server_info.json` and `replay/summary.json` (raw per-request logs and Continuum timelines stay local, git-ignored) |
+| `runs/` | RTX 5080 pilot summaries; new runs live in `gs://hpml-team10/results/runs/` |
 
-## Quick start
-
-See `SETUP.md` for the full install. Once it's installed:
-
-```bash
-scripts/sweep.sh my_sweep "2 4 6" --num-sessions 16 --max-context 16384 \
-    --gap-model data/gap_models/tracelab_claude_v0.0.1.json      # LRU vs Continuum, fresh server per run
-python -I scripts/compare.py runs/my_sweep
-```
+How to run it: the repository README (`../README.md`).
 
 ## Data
 

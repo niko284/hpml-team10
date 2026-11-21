@@ -27,12 +27,13 @@ byte-identical to the v0.10.2 tag.
   TTL until the next request arrives. This is harmless without load; under load steps run continuously.
 - **Learned tool latencies live in server memory**, so `sweep.sh` restarts the server for every run.
 
-## Our patch (`patches/continuum-client-func-call.patch`)
+## Our changes
 
 A client-supplied `this_func_call` takes precedence over parsing the output; `""` means "no tool call
 this turn" (no pin). The replayer sends the tool the original agent actually called next. mini-swe-agent
 (Continuum's own harness) never sets the field, so its behavior is unchanged.
 
-```bash
-git -C vllm-continuum apply ../patches/continuum-client-func-call.patch
-```
+The RTX 5080 pilot applied this as a patch to vllm-continuum @ `316a587` (diff sha256 `0a8d2a8b…`).
+All later runs use the team's vLLM fork (branch `team10`: upstream vLLM `7b77ed5` + a port of Continuum
+including this change and fixes for crashes in the original); `CONTINUUM_PORT.md` in the fork lists every
+difference from the public code.

@@ -79,8 +79,9 @@ def process_session(args):
         inputs[i][: len(inputs[i - 1])] != inputs[i - 1] for i in range(1, len(inputs)))
     turns, prev = [], []
     for i, (msgs, (_, pre_gap, out_len)) in enumerate(zip(inputs, rows)):
+        # return_dict=False: transformers >= 5 returns a BatchEncoding by default.
         ids = _tok.apply_chat_template(msgs, tokenize=True, add_generation_prompt=True,
-                                       enable_thinking=False)
+                                       enable_thinking=False, return_dict=False)
         p = 0
         lim = min(len(ids), len(prev))
         while p < lim and ids[p] == prev[p]:
