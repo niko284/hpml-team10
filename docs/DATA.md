@@ -4,18 +4,19 @@ Everything a run depends on, pinned. Large files are git-ignored. Each one is
 listed here with the exact revision and checksum needed to fetch it again and
 confirm it's identical.
 
-## Hardware (all runs so far)
+## Hardware (all GPU runs so far)
 
 | | |
 |---|---|
 | GPU | NVIDIA GeForce RTX 5080, 16 GB (16,303 MiB), compute capability 12.0 (Blackwell) |
 | Driver / CUDA | 595.99.02 / CUDA 13.2 driver API; torch 2.8.0+cu128 |
 | CPU / RAM | AMD Ryzen 7 9800X3D (8 cores, 16 threads) / 30.5 GB |
-| Host | `edward-G757`, Linux 7.0.0-43-generic |
+| OS | Ubuntu, Linux 7.0.0-43-generic |
 
 Each server run also writes `runs/<run>/server_info.json` (see `scripts/server_info.py`).
-Runs before commit `60c2f2a` (`runs/pilot`, `runs/smoke_*`, `runs/test_*`) predate that file and used
-the hardware above.
+Runs before commit `60c2f2a` (`runs/pilot`, `runs/test_continuum`) predate that file and used the
+hardware above. TPU runs are planned later with the same pre-tokenized trace and gap model; their
+hardware will be recorded the same way.
 
 ## Serving stack
 
@@ -109,5 +110,5 @@ Caveats:
 - **Resampling is deterministic:** a function of `(--gap-seed, session_id, turn)`, so every policy and
   run sees identical gaps. `--gap-cap` bounds the tail; record it when used.
 
-Not found: the "FreeInference Agentic Trace" cited in the proposal (searched 2026-11-21).
-TraceLab is used in its place.
+The "FreeInference Agentic Trace" in the original project plan could not be located (searched
+2026-11-21), so TraceLab is used as the source of real-world tool latencies.

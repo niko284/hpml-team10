@@ -1,97 +1,97 @@
-# Local GPU setup
+# Setup (NVIDIA GPU)
 
-Scope: GPU-only study on the local RTX 5080 16 GB (sm_120), driver 595.99 / CUDA 13.2, no nvcc.
-Exact versions, checksums and licenses of everything used are in `docs/DATA.md`.
+Tested on an RTX 5080 16 GB (Blackwell, sm_120), driver 595.99, Ubuntu with Linux 7.0. No CUDA toolkit
+(`nvcc`) is needed. Requirements: an NVIDIA driver recent enough for CUDA 12.8 wheels (≥ 570),
+[uv](https://github.com/astral-sh/uv), ~25 GB of disk.
+Exact versions and checksums of everything below are in `docs/DATA.md`.
 
-## What the Continuum fork is
+## 1. Serving engine (Continuum fork on prebuilt vLLM v0.10.2 kernels)
 
-`vllm-continuum/` = github.com/Hanchenli/vllm-continuum @ `316a587`.
-It is **vLLM v0.10.2 + Python-only changes** (verified by tree diff: `csrc/`, `cmake/`,
-`CMakeLists.txt`, `requirements/` are byte-identical to the v0.10.2 tag). So we install
-it editable on top of the official v0.10.2 wheel's compiled kernels — no CUDA build.
-The wheel ships sm_70…sm_120 (Blackwell OK), torch 2.8.0+cu128.
-
-Continuum code lives in:
-- `vllm/v1/core/estimate_with_func.py` — `ToolCallEstimator`, `ToolCallParser`, `Continuum_Recorder`
-- `vllm/v1/core/sched/scheduler.py` — pin on finish (`_free_blocks`), unpin on TTL / next turn
-- `vllm/v1/core/sched/request_queue.py`, `vllm/config/scheduler.py` — `--scheduling-policy continuum`
-- request fields `job_id`, `is_last_step` (top-level in the chat/completions JSON body)
-
-## Install
+The fork changes only Python files (`docs/CONTINUUM.md`), so it is installed in editable mode on top of the
+official v0.10.2 wheel's compiled kernels. There's no CUDA build.
 
 ```bash
-uv venv --python 3.12 .venv
-cd vllm-continuum && source ../.venv/bin/activate
-# wheel: https://pypi.org/project/vllm/0.10.2/  (vllm-0.10.2-cp38-abi3-manylinux1_x86_64.whl)
-VLLM_USE_PRECOMPILED=1 VLLM_PRECOMPILED_WHEEL_LOCATION=/path/to/vllm-0.10.2-cp38-abi3-manylinux1_x86_64.whl \
-  uv pip install -e . --exclude-newer 2025-09-20
+git clone https://github.com/Hanchenli/vllm-continuum && git -C vllm-continuum checkout 316a587
+git -C vllm-continuum apply ../patches/continuum-client-func-call.patch
+
+uv venv --python 3.12 .venv && source .venv/bin/activate
+curl -L --fail -o /tmp/vllm-0.10.2-cp38-abi3-manylinux1_x86_64.whl \
+  https://files.pythonhosted.org/packages/a2/1a/365479f413e7408b314c0237d6c929569874d5c002bc7c8b5a7fbf40c7d9/vllm-0.10.2-cp38-abi3-manylinux1_x86_64.whl
+(cd vllm-continuum && VLLM_USE_PRECOMPILED=1 \
+  VLLM_PRECOMPILED_WHEEL_LOCATION=/tmp/vllm-0.10.2-cp38-abi3-manylinux1_x86_64.whl \
+  uv pip install -e . --exclude-newer 2025-09-20)
+uv pip install pyarrow pandas aiohttp --exclude-newer 2025-09-20
 ```
 
-`--exclude-newer` matters: without it uv pulls transformers 5.x etc., which v0.10.2 predates.
+`--exclude-newer 2025-09-20` resolves dependencies as of the v0.10.2 release. Without it, uv installs
+transformers 5.x and other packages that v0.10.2 predates.
 
-## Run
-
-```bash
-scripts/serve.sh start <run_name>                                # baseline: vLLM LRU + prefix caching
-scripts/serve.sh start <run_name> --scheduling-policy continuum  # Continuum
-python scripts/smoke_test.py --job-id j0 --tool-seconds 1
-scripts/serve.sh stop     # graceful; writes runs/<run_name>/scheduler_timestamps
-```
-
-Qwen3-4B bf16 at `--max-model-len 16384 --gpu-memory-utilization 0.90`: weights 7.56 GiB,
-KV cache 4.93 GiB = **35,888 tokens** (~2 concurrent 16k contexts) — good for creating memory pressure.
-
-## Trace replay (Step 1)
+## 2. Model and data
 
 ```bash
-git -C vllm-continuum apply ../patches/continuum-client-func-call.patch   # client-supplied tool names
-hf download sammshen/lmcache-agentic-traces --repo-type dataset --local-dir data/lmcache-agentic-traces
+hf download Qwen/Qwen3-4B --revision 1cfa9a7208912126459214e8b04321603b3df60c
+hf download sammshen/lmcache-agentic-traces --repo-type dataset \
+  --revision 6e043b9e89865df3aec19fd5679286b683bfd70e --local-dir data/lmcache-agentic-traces
 python -I scripts/prepare_traces.py --data-dir data/lmcache-agentic-traces/data \
-    --tokenizer Qwen/Qwen3-4B --out data/processed/qwen3/sessions.jsonl.gz      # ~2 min, 767 sessions
-scripts/sweep.sh <name> "2 4 6" --num-sessions 16 --max-context 16384      # baseline vs continuum
+  --tokenizer Qwen/Qwen3-4B --out data/processed/qwen3/sessions.jsonl.gz      # ~2 min, 767 sessions
+```
+
+Check that the pre-tokenized trace is identical to everyone else's (expect `facf97c7…`):
+```bash
+zcat data/processed/qwen3/sessions.jsonl.gz | sha256sum
+```
+
+The TraceLab gap model is committed (`data/gap_models/`). You only need the source trace to rebuild it:
+```bash
+curl -L --fail -o data/tracelab/syfi_coding_trace.jsonl.gz --create-dirs \
+  https://github.com/uw-syfi/TraceLab/releases/download/v0.0.1/syfi_coding_trace.jsonl.gz
+python -I scripts/build_gap_model.py --trace data/tracelab/syfi_coding_trace.jsonl.gz \
+  --out data/gap_models/tracelab_claude_v0.0.1.json
+```
+
+## 3. Run
+
+Smoke test (one 2-turn agent; checks the server, prefix caching and Continuum's pin/unpin):
+```bash
+scripts/serve.sh start smoke --scheduling-policy continuum
+python scripts/smoke_test.py --job-id j0 --tool-seconds 1
+scripts/serve.sh stop          # graceful stop: writes runs/smoke/scheduler_timestamps
+```
+
+Benchmark sweep (LRU vs. Continuum, fresh server per run so neither the prefix cache nor Continuum's learned
+tool latencies carry over):
+```bash
+scripts/sweep.sh <name> "2 4 6" --num-sessions 16 --max-context 16384                 # recorded gaps
+scripts/sweep.sh <name> "2 4 6" --gap-model data/gap_models/tracelab_claude_v0.0.1.json --gap-seed 0
 python -I scripts/compare.py runs/<name>
 ```
-`replay.py` sends pre-tokenized prompts to `/v1/completions` and reports cache hit rate against a
-never-evicting oracle (`--block-size` must match the server). Results go in `RESULTS.md`.
 
-Realistic tool gaps (TraceLab, see `docs/DATA.md`):
-```bash
-curl -L --fail -o data/tracelab/syfi_coding_trace.jsonl.gz \
-  https://github.com/uw-syfi/TraceLab/releases/download/v0.0.1/syfi_coding_trace.jsonl.gz   # only to rebuild
-python -I scripts/build_gap_model.py --trace data/tracelab/syfi_coding_trace.jsonl.gz \
-  --out data/gap_models/tracelab_claude_v0.0.1.json      # committed; rebuild is optional
-scripts/sweep.sh <name> "2 4 6" --gap-model data/gap_models/tracelab_claude_v0.0.1.json --gap-seed 0
-```
+- `serve.sh` settings: `MAX_LEN` (default 16384) and `GPU_UTIL` (default 0.90).
+- `replay.py --help` lists the workload options: `--source swebench|gaia|wildclaw|all`, `--num-sessions`,
+  `--seed`, `--max-context`, `--concurrency` / `--session-rate`, `--gap-model`, `--gap-cap`, `--time-scale`.
+
+With Qwen3-4B at `MAX_LEN=16384 GPU_UTIL=0.90` on the RTX 5080: weights 7.56 GiB, KV cache 4.93 GiB ≈ 35.9k
+tokens (about two 16k contexts). That's small enough to create memory pressure with a few concurrent agents.
 
 ## What every run records
 
 | File | Written by | Contents |
 |---|---|---|
-| `runs/<run>/server_info.json` | `serve.sh` | GPU, driver, CUDA/torch/vllm, fork commit + patch sha256, model snapshot, serve args, measured KV-cache size |
+| `runs/<run>/server_info.json` | `serve.sh` | host, GPU, driver, CUDA/torch/vllm, fork commit + patch sha256, model snapshot, serve args, measured KV-cache size |
 | `runs/<run>/replay/summary.json` | `replay.py` | metrics, all replay args, manifest (trace content sha256, gap model sha256 + source, project git commit + dirty flag) |
 | `runs/<run>/replay/{requests,sessions}.jsonl` | `replay.py` | per request / per session raw data (incl. recorded vs. resampled gap) |
 | `runs/<run>/scheduler_timestamps` | Continuum, on graceful `serve.sh stop` | per-job arrival / pin / unpin / eviction timeline |
 
-Commit before a sweep so `project_git_commit` identifies the exact code (`project_git_dirty` flags uncommitted changes).
+Commit before a sweep so `project_git_commit` identifies the exact code; `project_git_dirty` flags
+uncommitted changes (outputs under `runs/` don't count). Server logs go to `logs/` (git-ignored).
 
 ## Gotchas
 
-- **First request after startup takes ~30 s** (lazy kernel JIT). Benchmarks need a warmup request.
-- `HF_HUB_OFFLINE=1` is set by serve.sh. The local HF OAuth token is expired; re-run
-  `hf auth login` before downloading gated models (Llama-3.1-8B).
-- Don't `pkill -f "vllm serve"` from a shell whose own command line contains that string; use `serve.sh stop`.
-- `--generation-config vllm` stops the model's HF generation config from overriding sampling params.
-
-## Continuum preview code vs. the paper (important for Step 1+)
-
-- **TTL is a fixed 2 s** (`FIXED_THRESHOLD_CONTINUUM`): pin for 2 s if the tool's running-average
-  latency is ≤ 2 s or unknown, otherwise don't pin. No turn-count / CDF-based TTL as described in the paper.
-- **Pinning only happens if the output contains exactly one ` ```bash ` block** (mini-swe-agent format),
-  parsed from the detokenized output. A trace replay with `ignore_eos` random tokens, or OpenHands-style
-  tool calls, will **never pin** → Continuum silently degenerates to baseline. The replayer must either emit
-  the bash block or we add a parser path that takes the tool name from the request (`this_func_call` is
-  already a request field but gets overwritten by the parser).
-- TTL expiry is checked only at the start of a scheduler step, so on an idle engine a pin outlives its TTL
-  until the next request arrives (harmless without load; under load steps run continuously).
-- Without memory pressure baseline and Continuum behave identically (both got 98.5% prefix hit on turn 2,
-  even with a 3 s tool > TTL) — differences only appear once LRU has to evict.
+- **The first request after startup takes ~30 s** (lazy kernel compilation). `replay.py` sends a warmup
+  request and then resets the prefix cache. That reset needs `VLLM_SERVER_DEV_MODE=1`, which `serve.sh` sets.
+- **`serve.sh` sets `HF_HUB_OFFLINE=1`,** so download models before starting the server. Gated models
+  (e.g. Llama-3.1-8B) also need `hf auth login`.
+- **Stop the server with `serve.sh stop`,** not `pkill -f "vllm serve"`: that pattern also matches the shell
+  running the command. A graceful stop is also what writes Continuum's `scheduler_timestamps`.
+- **`--generation-config vllm`** (set by `serve.sh`) stops the model's Hugging Face generation config from
+  overriding sampling parameters.
