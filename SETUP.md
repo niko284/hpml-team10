@@ -1,6 +1,7 @@
-# Local GPU setup (Step 0)
+# Local GPU setup
 
-Tested 2026-11-15 on RTX 5080 16 GB (sm_120), driver 595.99 / CUDA 13.2, no nvcc.
+Scope: GPU-only study on the local RTX 5080 16 GB (sm_120), driver 595.99 / CUDA 13.2, no nvcc.
+Exact versions, checksums and licenses of everything used are in `docs/DATA.md`.
 
 ## What the Continuum fork is
 
@@ -50,8 +51,28 @@ python -I scripts/prepare_traces.py --data-dir data/lmcache-agentic-traces/data 
 scripts/sweep.sh <name> "2 4 6" --num-sessions 16 --max-context 16384      # baseline vs continuum
 python -I scripts/compare.py runs/<name>
 ```
-`replay.py` sends pre-tokenized prompts to `/v1/completions` (identical bytes on GPU and TPU) and reports
-cache hit rate against a never-evicting oracle (`--block-size` must match the server). Results go in `RESULTS.md`.
+`replay.py` sends pre-tokenized prompts to `/v1/completions` and reports cache hit rate against a
+never-evicting oracle (`--block-size` must match the server). Results go in `RESULTS.md`.
+
+Realistic tool gaps (TraceLab, see `docs/DATA.md`):
+```bash
+curl -L --fail -o data/tracelab/syfi_coding_trace.jsonl.gz \
+  https://github.com/uw-syfi/TraceLab/releases/download/v0.0.1/syfi_coding_trace.jsonl.gz   # only to rebuild
+python -I scripts/build_gap_model.py --trace data/tracelab/syfi_coding_trace.jsonl.gz \
+  --out data/gap_models/tracelab_claude_v0.0.1.json      # committed; rebuild is optional
+scripts/sweep.sh <name> "2 4 6" --gap-model data/gap_models/tracelab_claude_v0.0.1.json --gap-seed 0
+```
+
+## What every run records
+
+| File | Written by | Contents |
+|---|---|---|
+| `runs/<run>/server_info.json` | `serve.sh` | GPU, driver, CUDA/torch/vllm, fork commit + patch sha256, model snapshot, serve args, measured KV-cache size |
+| `runs/<run>/replay/summary.json` | `replay.py` | metrics, all replay args, manifest (trace content sha256, gap model sha256 + source, project git commit + dirty flag) |
+| `runs/<run>/replay/{requests,sessions}.jsonl` | `replay.py` | per request / per session raw data (incl. recorded vs. resampled gap) |
+| `runs/<run>/scheduler_timestamps` | Continuum, on graceful `serve.sh stop` | per-job arrival / pin / unpin / eviction timeline |
+
+Commit before a sweep so `project_git_commit` identifies the exact code (`project_git_dirty` flags uncommitted changes).
 
 ## Gotchas
 
