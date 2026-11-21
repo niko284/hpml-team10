@@ -1,5 +1,12 @@
 # Results log
 
+Each entry states: date, git commit, hardware, model + KV-cache size, workload (trace, source, sessions,
+seed, context cap, gap model), load, command, and the raw-data path. Versions and checksums are in `docs/DATA.md`.
+
+**Not results:** `runs/smoke_*` (2-turn plumbing checks); `runs/test_continuum/replay` and `replay2`
+(harness debugging; their metrics predate the oracle fix and ran on a warm cache); `replay_r1/_r2`
+(reproducibility check: identical counters across two cold runs).
+
 ## 2026-11-15 — Pilot: vLLM LRU vs. Continuum, RTX 5080 (`runs/pilot/`)
 
 **Purpose:** validate the replay harness under memory pressure. Pilot only — one seed, 16 sessions; not a result to cite.
@@ -7,12 +14,13 @@
 ### Setup
 | | |
 |---|---|
+| Git commit | `aa81ac1` |
 | GPU | RTX 5080 16 GB, driver 595.99 |
 | Engine | vllm-continuum `316a587` (= vLLM v0.10.2 + Continuum) + `patches/continuum-client-func-call.patch` |
 | Model | Qwen/Qwen3-4B bf16, `--max-model-len 16384 --gpu-memory-utilization 0.90`, prefix caching on |
 | KV cache | 4.93 GiB = 35,888 tokens (block size 16) |
 | Policies | baseline = vLLM LRU; continuum = `--scheduling-policy continuum` (fixed 2 s TTL) |
-| Workload | LMCache Agentic Traces, SWE-bench only, 16 sessions (seed 0), sessions truncated before the first turn with prompt+output > 16,384 tokens → 188 turns (11.75/session); recorded `pre_gap` (time-scale 1.0); recorded `output_length`, `ignore_eos` |
+| Workload | LMCache Agentic Traces (content sha256 `facf97c7…`), SWE-bench only, 16 sessions (seed 0), sessions truncated before the first turn with prompt+output > 16,384 tokens → 188 turns (11.75/session); recorded `pre_gap` (time-scale 1.0); recorded `output_length`, `ignore_eos` |
 | Load | closed loop, 2 / 4 / 6 concurrent sessions; fresh server per run, prefix cache reset after warmup |
 | Command | `scripts/sweep.sh pilot "2 4 6" --num-sessions 16 --max-context 16384` |
 
