@@ -10,17 +10,27 @@ either closed-loop (--concurrency N active sessions) or open-loop
 Every request carries Continuum's fields: job_id, is_last_step and
 this_func_call (the tool the original agent called next; "" = none).
 
-Outputs in --out: requests.jsonl, sessions.jsonl, summary.json.
+Tool gaps come from the trace itself (--gap-model trace) or are resampled
+per tool kind from a real-world latency model (--gap-model <json> from
+build_gap_model.py). Resampling is a deterministic function of
+(--gap-seed, session_id, turn), so every policy and machine sees the same gaps.
+
+Outputs in --out: requests.jsonl, sessions.jsonl, summary.json (incl. a
+manifest of trace / gap-model checksums and client environment).
 """
 
 import argparse
 import asyncio
 import gzip
+import hashlib
 import json
 import os
+import platform
 import random
 import re
 import statistics
+import subprocess
+import sys
 import time
 
 import aiohttp
@@ -46,6 +56,67 @@ def load_sessions(path, source, max_context, max_output, min_turns):
             if len(turns) >= min_turns:
                 sessions.append({**s, "turns": turns})
     return sessions
+
+
+# Trace tool name -> gap-model kind. None = no tool executed (bookkeeping /
+# no-op turns): keep the trace's own gap.
+NO_TOOL = {None, "think", "task_tracker:plan", "task_tracker:view"}
+
+
+def tool_kind(tool):
+    if tool in NO_TOOL:
+        return None
+    if tool.startswith("str_replace_editor:"):
+        sub = tool.split(":", 1)[1]
+        return {"view": "read", "create": "write"}.get(sub, "edit")
+    if tool.startswith("web_browser_") or tool == "fetch":
+        return "web"
+    return "shell"  # bash first words, bash, python, execute_ipython_cell, exec:*, ...
+
+
+def resample_gaps(sessions, model, seed, cap):
+    """Replace pre_gap[i] with a draw for the kind of the tool called after turn i-1."""
+    for s in sessions:
+        for i in range(1, len(s["turns"])):
+            t, kind = s["turns"][i], tool_kind(s["turns"][i - 1]["tool"])
+            t["pre_gap_trace"], t["gap_kind"] = t["pre_gap"], kind
+            if kind is None:
+                continue
+            h = hashlib.sha256(f"{seed}|{s['session_id']}|{i}".encode()).digest()
+            u = int.from_bytes(h[:8], "big") / 2**64
+            qs = model["kinds"][kind]["quantiles"]
+            x = u * (len(qs) - 1)
+            lo = int(x)
+            gap = qs[lo] + (qs[min(lo + 1, len(qs) - 1)] - qs[lo]) * (x - lo)
+            t["pre_gap"] = min(gap, cap) if cap else gap
+
+
+def sha256_file(path, decompress=False):
+    h = hashlib.sha256()
+    with (gzip.open(path, "rb") if decompress else open(path, "rb")) as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def client_manifest(args):
+    def sh(cmd):
+        try:
+            return subprocess.run(cmd, capture_output=True, text=True, timeout=10).stdout.strip()
+        except Exception:  # noqa: BLE001
+            return None
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    return {
+        "date": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "host": platform.node(),
+        "python": sys.version.split()[0], "argv": sys.argv,
+        "project_git_commit": sh(["git", "-C", root, "rev-parse", "HEAD"]),
+        "project_git_dirty": bool(sh(["git", "-C", root, "status", "--porcelain"])),
+        # content hash of the decompressed trace (gzip headers carry mtimes)
+        "trace": {"path": args.trace, "sha256_content": sha256_file(args.trace, decompress=True)},
+        "gap_model": ({"path": args.gap_model, "sha256": sha256_file(args.gap_model),
+                       "source": json.load(open(args.gap_model))["source"]}
+                      if args.gap_model != "trace" else "trace"),
+    }
 
 
 async def scrape(http, base_url):
@@ -107,7 +178,9 @@ async def run_session(http, args, s, req_log, sess_log):
         rec = {"job_id": job_id, "turn": i, "send": t0, "ttft": ttft, "e2e": t1 - t0,
                "prompt_tokens": len(ids), "cached_tokens": cached,
                "ideal_cached_tokens": ideal, "output_tokens": t["output_length"],
-               "pre_gap": t["pre_gap"] * args.time_scale if i else 0.0, "tool": t["tool"]}
+               "pre_gap": t["pre_gap"] * args.time_scale if i else 0.0, "tool": t["tool"],
+               "pre_gap_trace": t.get("pre_gap_trace", t["pre_gap"]) if i else 0.0,
+               "gap_kind": t.get("gap_kind")}
         recs.append(rec)
         req_log.write(json.dumps(rec) + "\n")
     t_end = time.time()
@@ -150,7 +223,13 @@ async def main_async(args):
     sessions = load_sessions(args.trace, args.source, args.max_context, args.max_output, args.min_turns)
     random.Random(args.seed).shuffle(sessions)
     sessions = sessions[: args.num_sessions]
-    print(f"{len(sessions)} sessions, {sum(len(s['turns']) for s in sessions)} turns")
+    if args.gap_model != "trace":
+        resample_gaps(sessions, json.load(open(args.gap_model)), args.gap_seed, args.gap_cap)
+    gaps = [t["pre_gap"] * args.time_scale for s in sessions for t in s["turns"][1:]]
+    print(f"{len(sessions)} sessions, {sum(len(s['turns']) for s in sessions)} turns, "
+          f"gaps ({args.gap_model}): mean {statistics.mean(gaps):.2f}s, "
+          f"p90 {pct(gaps, .9):.2f}s, total {sum(gaps) / 60:.1f} min")
+    manifest = client_manifest(args)
     os.makedirs(args.out, exist_ok=True)
 
     timeout = aiohttp.ClientTimeout(total=None, sock_read=1800)
@@ -195,6 +274,7 @@ async def main_async(args):
     ideal = sum(r["ideal_cached_tokens"] for r in ok)
     summary = {
         "args": {k: v for k, v in vars(args).items() if k != "oracle"},
+        "manifest": manifest,
         "wall_time": wall, "sessions": len(results),
         "requests_ok": len(ok), "requests_failed": len(reqs) - len(ok),
         "jct_mean": statistics.mean(jcts), "jct_p50": pct(jcts, .5), "jct_p90": pct(jcts, .9),
@@ -231,6 +311,10 @@ def main():
     ap.add_argument("--max-output", type=int, default=None, help="cap per-turn output tokens")
     ap.add_argument("--concurrency", type=int, default=4, help="active sessions (closed loop)")
     ap.add_argument("--session-rate", type=float, default=None, help="Poisson sessions/s (open loop)")
+    ap.add_argument("--gap-model", default="trace",
+                    help="'trace' = recorded pre_gap, or a gap-model JSON from build_gap_model.py")
+    ap.add_argument("--gap-seed", type=int, default=0, help="seed for resampled gaps")
+    ap.add_argument("--gap-cap", type=float, default=None, help="cap resampled gaps (s)")
     ap.add_argument("--time-scale", type=float, default=1.0, help="multiply every pre_gap")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--block-size", type=int, default=16, help="server KV block size (oracle)")
