@@ -20,6 +20,10 @@ hardware will be recorded the same way.
 
 ## Serving stack
 
+RTX 5080 pilot only. Cloud VM runs use the team's vLLM fork (upstream `7b77ed5` + Continuum port) on
+`vllm/vllm-tpu:v0.33.0` / `vllm/vllm-openai:v0.33.0`; each run's `run_info.json` records the exact
+image digest and commits.
+
 | | Version | Notes |
 |---|---|---|
 | vllm-continuum | github.com/Hanchenli/vllm-continuum @ `316a58794a6ff86b216e579b74fd56ed0c5a911f` | = vLLM v0.10.2 + Continuum (Python-only; `csrc/` identical to v0.10.2) |

@@ -99,6 +99,14 @@ def sha256_file(path, decompress=False):
     return h.hexdigest()
 
 
+def shipped_commit(root):
+    """Commit of the archive infra/fetch_src.sh installed (VMs have no .git)."""
+    try:
+        return open(os.path.join(root, "..", ".team10-commit")).read().strip()
+    except OSError:
+        return None
+
+
 def client_manifest(args):
     def sh(cmd):
         try:
@@ -109,7 +117,7 @@ def client_manifest(args):
     return {
         "date": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "host": platform.node(),
         "python": sys.version.split()[0], "argv": sys.argv,
-        "project_git_commit": sh(["git", "-C", root, "rev-parse", "HEAD"]),
+        "project_git_commit": sh(["git", "-C", root, "rev-parse", "HEAD"]) or shipped_commit(root),
         # uncommitted code/docs changes; run outputs under runs/ don't count
         "project_git_dirty": bool(sh(["git", "-C", root, "status", "--porcelain", "--", ".", ":!runs"])),
         # content hash of the decompressed trace (gzip headers carry mtimes)
@@ -118,6 +126,15 @@ def client_manifest(args):
                        "source": json.load(open(args.gap_model))["source"]}
                       if args.gap_model != "trace" else "trace"),
     }
+
+
+async def server_block_size(http, base_url):
+    """KV block size from vLLM's cache_config_info metric (TPU picks its own page size)."""
+    text = await (await http.get(f"{base_url}/metrics")).text()
+    m = re.search(r'^vllm:cache_config_info{[^}]*\bblock_size="(\d+)"', text, re.M)
+    if not m:
+        raise SystemExit("could not read block_size from /metrics; pass --block-size")
+    return int(m.group(1))
 
 
 async def scrape(http, base_url):
@@ -235,6 +252,10 @@ async def main_async(args):
 
     timeout = aiohttp.ClientTimeout(total=None, sock_read=1800)
     async with aiohttp.ClientSession(timeout=timeout) as http:
+        if args.block_size is None:
+            args.block_size = await server_block_size(http, args.base_url)
+        args.oracle = InfiniteCacheOracle(args.block_size)
+        manifest["server_block_size"] = args.block_size
         if args.warmup:
             await complete(http, args, list(range(1000, 2000)), 16, "warmup", True, "")
         # Start from a cold prefix cache (needs VLLM_SERVER_DEV_MODE=1 on the server).
@@ -303,7 +324,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--trace", default="data/processed/qwen3/sessions.jsonl.gz")
     ap.add_argument("--base-url", default="http://localhost:8000")
-    ap.add_argument("--model", default="Qwen/Qwen3-4B")
+    ap.add_argument("--model", default="Qwen3-4B", help="served model name (infra/serve.sh: model dir)")
     ap.add_argument("--source", default="swebench", choices=["swebench", "gaia", "wildclaw", "all"])
     ap.add_argument("--num-sessions", type=int, default=20)
     ap.add_argument("--min-turns", type=int, default=5)
@@ -318,13 +339,13 @@ def main():
     ap.add_argument("--gap-cap", type=float, default=None, help="cap resampled gaps (s)")
     ap.add_argument("--time-scale", type=float, default=1.0, help="multiply every pre_gap")
     ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--block-size", type=int, default=16, help="server KV block size (oracle)")
+    ap.add_argument("--block-size", type=int, default=None,
+                    help="server KV block size for the oracle (default: read from /metrics)")
     ap.add_argument("--tag", default=None, help="suffix for job_ids; defaults to out dir name")
     ap.add_argument("--no-warmup", dest="warmup", action="store_false")
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
     args.tag = args.tag or os.path.basename(os.path.normpath(args.out))
-    args.oracle = InfiniteCacheOracle(args.block_size)
     asyncio.run(main_async(args))
 
 
