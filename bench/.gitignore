@@ -1,0 +1,16 @@
+# environments / build
+.venv/
+__pycache__/
+.vscode/
+# upstream fork: cloned at a pinned commit + patches/ applied (see SETUP.md)
+vllm-continuum/
+# large or regenerable data (see docs/DATA.md for sources and checksums)
+data/lmcache-agentic-traces/
+data/processed/
+data/tracelab/
+# server logs (run metadata is kept in runs/<run>/server_info.json)
+logs/
+# raw per-run logs stay local; summary.json and server_info.json are committed
+runs/**/requests.jsonl
+runs/**/sessions.jsonl
+runs/**/scheduler_timestamps
