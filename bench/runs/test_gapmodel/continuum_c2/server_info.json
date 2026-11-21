@@ -1,0 +1,52 @@
+{
+  "date": "2026-11-21T15:31:47-0500",
+  "host": "edward-G757",
+  "os": "Linux-7.0.0-43-generic-x86_64-with-glibc2.39",
+  "cpu": "AMD Ryzen 7 9800X3D 8-Core Processor",
+  "cpu_count": 16,
+  "ram_gb": 30.5,
+  "gpus": [
+    {
+      "name": "NVIDIA GeForce RTX 5080",
+      "memory_total": "16303 MiB",
+      "driver": "595.99.02",
+      "pci_bus": "00000000:01:00.0",
+      "compute_capability": "12.0"
+    }
+  ],
+  "cuda_driver_api": "13.2",
+  "torch": "2.8.0+cu128",
+  "torch_cuda": "12.8",
+  "vllm": "0.1.dev9+g316a58794",
+  "vllm_continuum_commit": "316a58794a6ff86b216e579b74fd56ed0c5a911f",
+  "vllm_continuum_patch_sha256": "0a8d2a8b3c7a567ed1f503da76164226d463b68fc529addc068c46b8412178e3",
+  "vllm_continuum_patched_files": [
+    "vllm/v1/core/estimate_with_func.py"
+  ],
+  "model": "Qwen/Qwen3-4B",
+  "model_snapshot": [
+    "1cfa9a7208912126459214e8b04321603b3df60c"
+  ],
+  "serve_args": [
+    "--served-model-name",
+    "Qwen/Qwen3-4B",
+    "--port",
+    "8000",
+    "--max-model-len",
+    "16384",
+    "--gpu-memory-utilization",
+    "0.90",
+    "--enable-prefix-caching",
+    "--generation-config",
+    "vllm",
+    "--enable-prompt-tokens-details",
+    "--scheduling-policy",
+    "continuum"
+  ],
+  "measured": {
+    "model_weights_gib": "7.5552",
+    "kv_cache_memory_gib": "4.93",
+    "kv_cache_tokens": 35888,
+    "attention_backend": "Flash Attention"
+  }
+}
