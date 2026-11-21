@@ -75,12 +75,14 @@ tokens (about two 16k contexts). That's small enough to create memory pressure w
 
 ## What every run records
 
-| File | Written by | Contents |
-|---|---|---|
-| `runs/<run>/server_info.json` | `serve.sh` | host, GPU, driver, CUDA/torch/vllm, fork commit + patch sha256, model snapshot, serve args, measured KV-cache size |
-| `runs/<run>/replay/summary.json` | `replay.py` | metrics, all replay args, manifest (trace content sha256, gap model sha256 + source, project git commit + dirty flag) |
-| `runs/<run>/replay/{requests,sessions}.jsonl` | `replay.py` | per request / per session raw data (incl. recorded vs. resampled gap) |
-| `runs/<run>/scheduler_timestamps` | Continuum, on graceful `serve.sh stop` | per-job arrival / pin / unpin / eviction timeline |
+| File | Written by | In git | Contents |
+|---|---|---|---|
+| `runs/<run>/server_info.json` | `serve.sh` | yes | host, GPU, driver, CUDA/torch/vllm, fork commit + patch sha256, model snapshot, serve args, measured KV-cache size |
+| `runs/<run>/replay/summary.json` | `replay.py` | yes | metrics, all replay args, manifest (trace content sha256, gap model sha256 + source, project git commit + dirty flag) |
+| `runs/<run>/replay/{requests,sessions}.jsonl` | `replay.py` | no (local) | per request / per session raw data (incl. recorded vs. resampled gap) |
+| `runs/<run>/scheduler_timestamps` | Continuum, on graceful `serve.sh stop` | no (local) | per-job arrival / pin / unpin / eviction timeline |
+
+Raw logs grow quickly with sweep size (tens of MB per sweep), so only the summaries are committed.
 
 Commit before a sweep so `project_git_commit` identifies the exact code; `project_git_dirty` flags
 uncommitted changes (outputs under `runs/` don't count). Server logs go to `logs/` (git-ignored).
