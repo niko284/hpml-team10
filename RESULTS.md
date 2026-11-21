@@ -3,11 +3,13 @@
 Each entry states: date, git commit, hardware, model + KV-cache size, workload (trace, source, sessions,
 seed, context cap, gap model), load, command, and the raw-data path. Versions and checksums are in `docs/DATA.md`.
 
-**Not results:** `runs/smoke_*` (2-turn plumbing checks); `runs/test_continuum/replay` and `replay2`
-(harness debugging; their metrics predate the oracle fix and ran on a warm cache); `replay_r1/_r2`
-(reproducibility check: identical counters across two cold runs).
-`runs/test_gapmodel` (end-to-end check of `--gap-model` and run manifests; its `project_git_dirty: true` is the
-false positive fixed in the following commit).
+All runs so far are on GPU (RTX 5080); TPU runs are planned later with the same harness.
+
+**Harness checks (not results):**
+- `runs/test_continuum/replay_r1`, `replay_r2`: reproducibility. Two cold runs of the same 4 sessions gave
+  identical cache counters and JCT within 0.2%.
+- `runs/test_gapmodel`: end-to-end check of `--gap-model` and the run manifests. Its
+  `project_git_dirty: true` is a false positive, fixed in commit `298d162`.
 
 ## 2026-11-15 — Pilot: vLLM LRU vs. Continuum, RTX 5080 (`runs/pilot/`)
 
@@ -63,4 +65,5 @@ for lack of KV blocks).
 
 ### Raw data
 `runs/pilot/<policy>_c<N>/replay/{summary.json,requests.jsonl,sessions.jsonl}`,
-`runs/pilot/<policy>_c<N>/scheduler_timestamps` (Continuum pin/unpin timeline), server logs in `logs/pilot/`.
+`runs/pilot/<policy>_c<N>/scheduler_timestamps` (Continuum pin/unpin timeline). This run predates
+`server_info.json`; its hardware is listed above and in `docs/DATA.md`.
