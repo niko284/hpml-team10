@@ -6,6 +6,8 @@ seed, context cap, gap model), load, command, and the raw-data path. Versions an
 **Not results:** `runs/smoke_*` (2-turn plumbing checks); `runs/test_continuum/replay` and `replay2`
 (harness debugging; their metrics predate the oracle fix and ran on a warm cache); `replay_r1/_r2`
 (reproducibility check: identical counters across two cold runs).
+`runs/test_gapmodel` (end-to-end check of `--gap-model` and run manifests; its `project_git_dirty: true` is the
+false positive fixed in the following commit).
 
 ## 2026-11-15 — Pilot: vLLM LRU vs. Continuum, RTX 5080 (`runs/pilot/`)
 
