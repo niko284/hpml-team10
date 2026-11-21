@@ -1,0 +1,80 @@
+{
+  "args": {
+    "trace": "data/processed/qwen3/sessions.jsonl.gz",
+    "base_url": "http://localhost:8000",
+    "model": "Qwen/Qwen3-4B",
+    "source": "swebench",
+    "num_sessions": 2,
+    "min_turns": 5,
+    "max_context": 16384,
+    "max_output": null,
+    "concurrency": 2,
+    "session_rate": null,
+    "gap_model": "data/gap_models/tracelab_claude_v0.0.1.json",
+    "gap_seed": 0,
+    "gap_cap": 30.0,
+    "time_scale": 1.0,
+    "seed": 0,
+    "block_size": 16,
+    "tag": "replay",
+    "warmup": true,
+    "out": "runs/test_gapmodel/continuum_c2/replay"
+  },
+  "manifest": {
+    "date": "2026-11-21T15:31:48-0500",
+    "host": "edward-G757",
+    "python": "3.12.3",
+    "argv": [
+      "scripts/replay.py",
+      "--num-sessions",
+      "2",
+      "--concurrency",
+      "2",
+      "--max-context",
+      "16384",
+      "--gap-model",
+      "data/gap_models/tracelab_claude_v0.0.1.json",
+      "--gap-cap",
+      "30",
+      "--out",
+      "runs/test_gapmodel/continuum_c2/replay"
+    ],
+    "project_git_commit": "4c77f3f2c15153f8d46d44ad99f4827a9c12e417",
+    "project_git_dirty": true,
+    "trace": {
+      "path": "data/processed/qwen3/sessions.jsonl.gz",
+      "sha256_content": "facf97c7bc718cb4551af537507cca2d128069df8fe24f8116998f6068caf516"
+    },
+    "gap_model": {
+      "path": "data/gap_models/tracelab_claude_v0.0.1.json",
+      "sha256": "6f6a3ef254302a95612f7ba12d4ec4336268c8c8acb6472062c69ede0c916130",
+      "source": "uw-syfi/TraceLab v0.0.1 syfi_coding_trace.jsonl.gz (CC BY 4.0)"
+    }
+  },
+  "wall_time": 19.38230013847351,
+  "sessions": 2,
+  "requests_ok": 13,
+  "requests_failed": 0,
+  "jct_mean": 18.212334632873535,
+  "jct_p50": 19.382180213928223,
+  "jct_p90": 19.382180213928223,
+  "service_mean": 12.507462053038651,
+  "service_p90": 15.49748520974539,
+  "ttft_mean": 0.3051708478194017,
+  "ttft_p90": 1.2596254348754883,
+  "prompt_tokens": 151224,
+  "cached_tokens": 131408,
+  "cache_hit_rate": 0.868962598529334,
+  "ideal_cache_hit_rate": 0.868962598529334,
+  "reuse_efficiency": 1.0,
+  "prefill_tokens_computed": 19816,
+  "prefill_amplification": 1.0,
+  "server_counters_delta": {
+    "prefix_cache_queries": 151224.0,
+    "prefix_cache_hits": 131408.0,
+    "num_preemptions": 0.0,
+    "prompt_tokens": 151224.0,
+    "generation_tokens": 1507.0,
+    "request_success": 13.0
+  }
+}

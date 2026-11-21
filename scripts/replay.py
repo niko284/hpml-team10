@@ -110,7 +110,8 @@ def client_manifest(args):
         "date": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "host": platform.node(),
         "python": sys.version.split()[0], "argv": sys.argv,
         "project_git_commit": sh(["git", "-C", root, "rev-parse", "HEAD"]),
-        "project_git_dirty": bool(sh(["git", "-C", root, "status", "--porcelain"])),
+        # uncommitted code/docs changes; run outputs under runs/ don't count
+        "project_git_dirty": bool(sh(["git", "-C", root, "status", "--porcelain", "--", ".", ":!runs"])),
         # content hash of the decompressed trace (gzip headers carry mtimes)
         "trace": {"path": args.trace, "sha256_content": sha256_file(args.trace, decompress=True)},
         "gap_model": ({"path": args.gap_model, "sha256": sha256_file(args.gap_model),
