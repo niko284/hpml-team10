@@ -40,7 +40,12 @@ VMs have no GitHub access. `up.sh` uploads `git archive` of this repo's `HEAD` a
 the commits. After new commits, `infra/sync.sh <vm>` ships and installs them on a running VM (a GPU VM
 rebuilds its image if the fork changed); then restart `serve`.
 
-The fork is found at `../vllm` (a sibling checkout of this repo) unless `VLLM_SRC` is set.
+The fork is found at `../vllm` (a sibling checkout of this repo) unless `VLLM_SRC` is set. Set it up
+next to this repo with:
+
+```bash
+git clone --filter=blob:none -b team10 https://github.com/niko284/vllm.git ../vllm
+```
 
 ## Workflow
 
