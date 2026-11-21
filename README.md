@@ -45,7 +45,7 @@ TraceLab tool latencies ─► build_gap_model.py ─┘ sessions,              
 | `scripts/` | `serve.sh` (server start/stop + `server_info.json`), `prepare_traces.py`, `build_gap_model.py`, `replay.py`, `sweep.sh`, `compare.py`, `smoke_test.py` |
 | `patches/` | the one change applied to the Continuum fork |
 | `data/gap_models/` | TraceLab-derived tool-latency model (committed, 51 KB) |
-| `runs/` | raw results (`server_info.json`, `replay/summary.json`, per-request/session logs, Continuum timelines) |
+| `runs/` | per-run `server_info.json` and `replay/summary.json` (raw per-request logs and Continuum timelines stay local, git-ignored) |
 
 ## Quick start
 

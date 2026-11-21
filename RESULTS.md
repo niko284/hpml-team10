@@ -1,7 +1,7 @@
 # Results log
 
 Each entry states: date, git commit, hardware, model + KV-cache size, workload (trace, source, sessions,
-seed, context cap, gap model), load, command, and the raw-data path. Versions and checksums are in `docs/DATA.md`.
+seed, context cap, gap model), load, command, and the path of its run summaries. Versions and checksums are in `docs/DATA.md`.
 
 All runs so far are on GPU (RTX 5080); TPU runs are planned later with the same harness.
 
@@ -64,6 +64,6 @@ for lack of KV blocks).
 - Generated tokens are filler (`ignore_eos`), so outputs never prefix-match the next turn; the oracle accounts for this.
 
 ### Raw data
-`runs/pilot/<policy>_c<N>/replay/{summary.json,requests.jsonl,sessions.jsonl}`,
-`runs/pilot/<policy>_c<N>/scheduler_timestamps` (Continuum pin/unpin timeline). This run predates
+Summaries (in git): `runs/pilot/<policy>_c<N>/replay/summary.json`. The per-request and per-session logs
+and Continuum timelines behind the per-turn analysis are kept locally, not in the repo. This run predates
 `server_info.json`; its hardware is listed above and in `docs/DATA.md`.

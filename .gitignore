@@ -10,3 +10,7 @@ data/processed/
 data/tracelab/
 # server logs (run metadata is kept in runs/<run>/server_info.json)
 logs/
+# raw per-run logs stay local; summary.json and server_info.json are committed
+runs/**/requests.jsonl
+runs/**/sessions.jsonl
+runs/**/scheduler_timestamps
