@@ -1,36 +1,58 @@
 #!/usr/bin/env bash
+# Create a VM: TPU (v5e, v6e) as a flex-start queued resource, GPU (l4, a100) as a Compute Engine VM.
+# Both are deleted after max-run-duration. Ships this repo (HEAD) and the vLLM fork to GCS first.
 set -euo pipefail
 cd "$(dirname "$0")"
 source common.sh
 
-profile "${1:?usage: up.sh <v5e|v6e> [max-run-duration, default 4h]}"
+profile "${1:?usage: up.sh <v5e|v6e|l4|a100> [max-run-duration, default 4h]}"
 name="$(owner)-$1"
+duration="${2:-4h}"
 
-metadata="team10-image=$IMAGE,team10-accelerator=$ACCELERATOR,team10-fork-branch=$FORK_BRANCH"
-[[ -z $VLLM_FORK ]] || metadata+=",team10-vllm-fork=$VLLM_FORK"
-[[ -z $TPU_INFERENCE_FORK ]] || metadata+=",team10-tpu-inference-fork=$TPU_INFERENCE_FORK"
+src=$(ship_all)
+metadata="team10-device=$DEVICE,team10-image=$IMAGE,team10-accelerator=$ACCELERATOR"
+metadata+=",team10-src=${src// /;},team10-vllm-base=$VLLM_BASE,team10-vllm-version=$VLLM_BASE_VERSION"
+files="startup-script=vm_setup.sh,team10-serve=serve.sh,team10-save=save.sh,team10-fetch-src=fetch_src.sh"
 
-gcloud alpha compute tpus queued-resources create "$name" \
-  --node-id="$name" \
-  --zone="$ZONE" \
-  --accelerator-type="$ACCELERATOR" \
-  --runtime-version="$RUNTIME" \
-  --provisioning-model=flex-start \
-  --max-run-duration="${2:-4h}" \
-  --internal-ips \
-  --scopes=https://www.googleapis.com/auth/cloud-platform \
-  --metadata="$metadata" \
-  --metadata-from-file=startup-script=vm_setup.sh,team10-serve=serve.sh,team10-save=save.sh
+if [[ $DEVICE == tpu ]]; then
+  gcloud alpha compute tpus queued-resources create "$name" \
+    --node-id="$name" \
+    --zone="$ZONE" \
+    --accelerator-type="$ACCELERATOR" \
+    --runtime-version="$RUNTIME" \
+    --provisioning-model=flex-start \
+    --max-run-duration="$duration" \
+    --internal-ips \
+    --scopes=https://www.googleapis.com/auth/cloud-platform \
+    --metadata="$metadata" \
+    --metadata-from-file="$files"
 
-while true; do
-  state=$(gcloud alpha compute tpus queued-resources describe "$name" --zone="$ZONE" --format='value(state.state)')
-  case $state in
-    ACTIVE) break ;;
-    FAILED|SUSPENDING|SUSPENDED) echo "$name: $state; it still holds quota, run infra/down.sh" >&2; exit 1 ;;
-  esac
-  echo "$name: $state"
-  sleep 30
-done
+  while true; do
+    state=$(gcloud alpha compute tpus queued-resources describe "$name" --zone="$ZONE" --format='value(state.state)')
+    case $state in
+      ACTIVE) break ;;
+      FAILED|SUSPENDING|SUSPENDED) echo "$name: $state; it still holds quota, run infra/down.sh" >&2; exit 1 ;;
+    esac
+    echo "$name: $state"
+    sleep 30
+  done
+else
+  gcloud compute instances create "$name" \
+    --zone="$ZONE" \
+    --machine-type="$MACHINE" \
+    --accelerator="type=$ACCELERATOR,count=1" \
+    --image-family="$GPU_OS_IMAGE_FAMILY" \
+    --image-project="$GPU_OS_IMAGE_PROJECT" \
+    --boot-disk-size=200GB \
+    --boot-disk-type=pd-balanced \
+    --maintenance-policy=TERMINATE \
+    --max-run-duration="$duration" \
+    --instance-termination-action=DELETE \
+    --no-address \
+    --scopes=https://www.googleapis.com/auth/cloud-platform \
+    --metadata="$metadata" \
+    --metadata-from-file="$files"
+fi
 
-echo "$name is up. Setup is finished once /data/ready exists on the VM."
-echo "connect: infra/ssh.sh $name    then on the VM: serve Qwen3-4B --max-model-len 8192"
+echo "$name is up. Setup is finished once /data/ready exists on the VM (a GPU's first boot also installs the fork)."
+echo "connect: infra/ssh.sh $name    then on the VM: serve --dev Qwen3-4B --max-model-len 8192  (stop: serve stop)"

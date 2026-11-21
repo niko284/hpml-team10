@@ -1,27 +1,54 @@
 #!/usr/bin/env bash
-# Startup script: runs as root on every boot of the TPU VM.
-# up.sh passes team10-* metadata: image, accelerator, fork-branch, serve and save,
-# plus vllm-fork and tpu-inference-fork once those are set in common.sh.
+# Startup script: runs as root on every boot of a TPU or GPU VM.
+# up.sh passes team10-* metadata: device, image, accelerator, src (code shipped to GCS), vllm-base,
+# vllm-version, and the serve / save / fetch-src scripts.
 set -euo pipefail
 export HOME=/root  # startup scripts run without HOME; root's docker config must land in /root/.docker
 
 md() { curl -sf -H 'Metadata-Flavor: Google' "http://metadata.google.internal/computeMetadata/v1/instance/attributes/$1"; }
+DEVICE=$(md team10-device || echo tpu)
 IMAGE=$(md team10-image)
 ACCELERATOR=$(md team10-accelerator)
+CACHE=
 # Compiled programs only run on the chip and image that produced them.
-CACHE=gs://hpml-team10/xla-cache/$ACCELERATOR/${IMAGE##*:}
+[[ $DEVICE == tpu ]] && CACHE=gs://hpml-team10/xla-cache/$ACCELERATOR/${IMAGE##*:}
 
 rm -f /data/ready
-mkdir -p /data/hf /data/xla-cache
-printf 'IMAGE=%s\nCACHE=%s\n' "$IMAGE" "$CACHE" > /etc/team10.env
-for cmd in serve save; do
+mkdir -p /data/hf /data/xla-cache /data/results /data/traces /data/src
+cat > /etc/team10.env <<EOF
+DEVICE=$DEVICE
+IMAGE=$IMAGE
+CACHE=$CACHE
+ACCELERATOR=$ACCELERATOR
+VLLM_BASE=$(md team10-vllm-base || true)
+VLLM_VERSION=$(md team10-vllm-version || true)
+EOF
+for cmd in serve save fetch-src; do
   md "team10-$cmd" > "/usr/local/bin/$cmd"
   chmod +x "/usr/local/bin/$cmd"
 done
 
+if [[ $DEVICE == gpu ]]; then
+  # Ubuntu accelerator images ship the NVIDIA driver; add Docker and the NVIDIA container toolkit.
+  command -v gcloud >/dev/null || snap install google-cloud-cli --classic
+  if ! command -v nvidia-ctk >/dev/null; then
+    export DEBIAN_FRONTEND=noninteractive
+    curl -fsSL https://nvidia.github.io/libnvidia-container/gpgkey |
+      gpg --dearmor --yes -o /usr/share/keyrings/nvidia-container-toolkit-keyring.gpg
+    curl -fsSL https://nvidia.github.io/libnvidia-container/stable/deb/nvidia-container-toolkit.list |
+      sed 's#deb https://#deb [signed-by=/usr/share/keyrings/nvidia-container-toolkit-keyring.gpg] https://#' \
+      > /etc/apt/sources.list.d/nvidia-container-toolkit.list
+    apt-get update -q
+    apt-get install -y -q docker.io nvidia-container-toolkit
+    nvidia-ctk runtime configure --runtime=docker
+    systemctl restart docker
+  fi
+  nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv,noheader
+fi
+
 gcloud auth configure-docker us-west4-docker.pkg.dev --quiet
 
-# Pull the image while the weights and cache sync; all three are network-bound.
+# Pull the image while the weights, cache and traces sync; all are network-bound.
 docker pull --quiet "$IMAGE" &
 pull=$!
 
@@ -33,19 +60,14 @@ sync_down() {
   fi
 }
 sync_down gs://hpml-team10/hf /data/hf
-sync_down "$CACHE" /data/xla-cache
-
-# Forks for `serve --dev`. Root clones them; any user may edit and `git pull`.
-clone_fork() {  # $1 = metadata key, $2 = target dir
-  local url
-  url=$(md "$1" || true)
-  [[ -n $url ]] || return 0
-  git clone --quiet --filter=blob:none --branch "$(md team10-fork-branch)" "$url" "$2"
-  chmod -R a+rwX "$2"
-}
-git config --system --add safe.directory '*'
-clone_fork team10-vllm-fork /data/src/vllm
-clone_fork team10-tpu-inference-fork /data/src/tpu_inference
+sync_down gs://hpml-team10/traces /data/traces
+[[ -z $CACHE ]] || sync_down "$CACHE" /data/xla-cache
 
 wait "$pull"
+
+# Code shipped by up.sh: this repo and the vLLM fork (GPU: also builds team10/vllm-gpu).
+src=$(md team10-src || true)
+# shellcheck disable=SC2086 # one argument per shipped source
+[[ -z $src ]] || /usr/local/bin/fetch-src ${src//;/ }
+
 touch /data/ready
