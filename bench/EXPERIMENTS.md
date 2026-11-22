@@ -21,7 +21,7 @@ Finding: Continuum cuts prefill recompute from ~6.5× to ~1.5× of the minimum o
 memory pressure, but saves more time on the L4 (−26/−27% mean JCT at 12/16 agents) than on the
 v5e (−18/−20%): avoided recompute is worth less where prefill is relatively cheaper.
 
-## Experiment 2: does the paper's cost model improve on the fixed TTL, and on which chip? (this one)
+## Experiment 2: does the paper's cost model improve on the fixed TTL, and on which chip? (done)
 
 **Question.** The Continuum paper chooses each TTL from a cost model (Eq. 2) whose hardware term,
 Prefill-Reload, is profiled per hardware and fitted as a smooth quadratic, and whose memory cost
@@ -51,3 +51,18 @@ tokens (`ignore_eos`), so tool names come from the trace (`this_func_call`) rath
 L4 ↔ v5e rather than the proposal's A100 ↔ v6e (A100 quota denied, v6e capacity unavailable).
 
 Not in this experiment: a TPU-aware cost model (next step), offloading policies, more seeds.
+
+**Result** (plots/exp2_cost_ttl/; mean JCT, cost − static, in points of the platform's LRU):
+
+| | A, 8 agents | A, 12 | A, 16 | B, 12 | B, 16 |
+|---|---|---|---|---|---|
+| TPU v5e | −1.6 | −0.2 | −2.0 | −1.7 | −4.1 |
+| GPU L4 | −0.9 | −0.9 | −0.7 | −5.2 | −7.9 |
+
+The cost rule never loses to the 2 s TTL. With recorded gaps (A) the two are within noise on both chips.
+With heavy-tailed gaps (B) it helps on both, about twice as much on the L4 (−24% vs. LRU at 16 agents,
+against −16% for the static TTL) as on the v5e (−15% vs. −11%). The chosen TTLs show why: the same
+rule, fed each chip's measured Prefill-Reload, picks a median 0.5 s (up to 3.7 s) on the L4 but
+0.2 s (never above 0.4 s) on the v5e, where recompute is ~3× cheaper (8k tokens: 0.53 s vs. ~1.7 s).
+Hold cost and the queueing term dominate the v5e's benefit. The v5e's prefill curve also has a
+2,048-token sawtooth (±20 ms) that the quadratic ignores (plots/profiles/).

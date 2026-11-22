@@ -1,0 +1,33 @@
+{
+  "date": "2026-11-22T08:36:22+0000",
+  "host": "nb3258-l4.c.hpml-project-514602.internal",
+  "device": "gpu",
+  "accelerator": "nvidia-l4",
+  "gpu": "NVIDIA L4, 580.178.04, 23034 MiB",
+  "image": "team10/vllm-gpu:latest",
+  "image_id": "sha256:ea12b4622d36ead56f4cecc31da0519f944e44fda94e11a8a21073404693c6fd",
+  "base_image": "vllm/vllm-openai:v0.33.0",
+  "base_image_digest": "vllm/vllm-openai@sha256:d825baf9ce4b1b6bfc5ecc7b79880c7e6748c65a72d697ce3d47607aafa84c6e",
+  "dev": true,
+  "vllm_fork_commit": "9192474a416a06775e7e7c6a735e4fd8ba06e36e",
+  "vllm_base_commit": "7b77ed581d92fa14e34ab43344837bb1ca1b4257",
+  "tpu_inference_fork_commit": null,
+  "hpml_team10_commit": "c0cff5b95afea696f37b930db7d3c60f0e36cccf",
+  "model": "Qwen3-4B",
+  "serve_args": [
+    "--served-model-name",
+    "Qwen3-4B",
+    "--port",
+    "8000",
+    "--enable-prefix-caching",
+    "--enable-prompt-tokens-details",
+    "--generation-config",
+    "vllm",
+    "--max-model-len",
+    "16384",
+    "--block-size",
+    "32",
+    "--num-gpu-blocks-override",
+    "1591"
+  ]
+}

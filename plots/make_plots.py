@@ -360,9 +360,11 @@ def fig_exp2_ttls(exp2):
         ax.step(ttls, [(i + 1) / n for i in range(n)], where="post", color=color, label=platform)
         ax.annotate(f"{platform}: {100 * sum(t == 0 for t in ttls) / n:.0f}% not pinned, "
                     f"median {ttls[n // 2]:.1f} s", (0.98, 0.1 + 0.1 * len(ax.texts)),
-                    xycoords="axes fraction", ha="right", color=INK2, fontsize=9)
+                    xycoords="axes fraction", ha="right", color=INK2, fontsize=9,
+                    bbox=dict(fc=SURFACE, ec="none", pad=1))
     ax.axvline(2.0, color=INK2, linewidth=1, linestyle=":")
-    ax.text(2.0, 0.5, " static 2 s TTL", color=INK2, fontsize=8, transform=ax.get_xaxis_transform())
+    ax.text(2.0, 0.95, "static 2 s TTL ", color=INK2, fontsize=8, ha="right",
+            transform=ax.get_xaxis_transform())
     ax.set_xlabel("TTL chosen at a tool call (s; 0 = not pinned)")
     ax.set_ylabel("fraction of tool calls")
     ax.set_ylim(0, 1.05)
