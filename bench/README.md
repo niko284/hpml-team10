@@ -41,7 +41,8 @@ TraceLab tool latencies ─► build_gap_model.py ─┘ sessions,              
 |---|---|
 | `prepare_traces.sh` | on a VM: build the pre-tokenized trace in `/data/traces` (pinned dataset revision, checksums) |
 | `sweep.sh` | on a VM: policy x concurrency sweep, fresh `serve --dev` server per run, then `compare.py` |
-| `scripts/` | `prepare_traces.py`, `build_gap_model.py`, `replay.py`, `compare.py`, `smoke_test.py` |
+| `profile.sh` | on a VM: recompute cost of the KV cache (cold and warm prefill time vs. tokens) on an idle server, `scripts/profile_prefill.py` |
+| `scripts/` | `prepare_traces.py`, `build_gap_model.py`, `replay.py`, `compare.py`, `smoke_test.py`, `profile_prefill.py` |
 | `RESULTS.md` | results log: one entry per experiment with commit, hardware, workload, command |
 | `docs/DATA.md` | provenance: hardware, software versions, model snapshot, dataset revisions, checksums, licenses |
 | `docs/CONTINUUM.md` | how the public Continuum code behaves (vs. the paper) |
