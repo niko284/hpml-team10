@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Create a VM: TPU (v5e, v6e) as a flex-start queued resource, GPU (l4, a100) as a Compute Engine VM.
 # Both are deleted after max-run-duration. Ships this repo (HEAD) and the vLLM fork to GCS first.
+# Optional: AUTORUN="<command>" runs once on the VM after setup (e.g. AUTORUN=bench/profile.sh).
 set -euo pipefail
 cd "$(dirname "$0")"
 source common.sh
@@ -14,6 +15,14 @@ src=$(ship_all) || { echo "could not ship the code to GCS; nothing was created" 
 metadata="team10-device=$DEVICE,team10-image=$IMAGE,team10-accelerator=$ACCELERATOR"
 metadata+=",team10-src=${src// /;},team10-vllm-base=$VLLM_BASE,team10-vllm-version=$VLLM_BASE_VERSION"
 files="startup-script=vm_setup.sh,team10-serve=serve.sh,team10-save=save.sh,team10-fetch-src=fetch_src.sh"
+# AUTORUN="bench/profile.sh" infra/up.sh ...: the VM runs it once after setup, then `save`
+# (log: gs://hpml-team10/results/autorun_<accelerator>.log). See vm_setup.sh.
+if [[ -n ${AUTORUN:-} ]]; then
+  autorun_file=$(mktemp)
+  printf '%s\n' "$AUTORUN" > "$autorun_file"
+  files+=",team10-autorun=$autorun_file"
+  echo "autorun after setup: $AUTORUN"
+fi
 
 create_tpu_vm() {
   gcloud alpha compute tpus queued-resources create "$name" \
