@@ -14,7 +14,7 @@ metadata="team10-device=$DEVICE,team10-image=$IMAGE,team10-accelerator=$ACCELERA
 metadata+=",team10-src=${src// /;},team10-vllm-base=$VLLM_BASE,team10-vllm-version=$VLLM_BASE_VERSION"
 files="startup-script=vm_setup.sh,team10-serve=serve.sh,team10-save=save.sh,team10-fetch-src=fetch_src.sh"
 
-if [[ $DEVICE == tpu ]]; then
+create_tpu_vm() {
   gcloud alpha compute tpus queued-resources create "$name" \
     --node-id="$name" \
     --zone="$ZONE" \
@@ -27,6 +27,7 @@ if [[ $DEVICE == tpu ]]; then
     --metadata="$metadata" \
     --metadata-from-file="$files"
 
+  local state
   while true; do
     state=$(gcloud alpha compute tpus queued-resources describe "$name" --zone="$ZONE" --format='value(state.state)')
     case $state in
@@ -36,7 +37,9 @@ if [[ $DEVICE == tpu ]]; then
     echo "$name: $state"
     sleep 30
   done
-else
+}
+
+create_gpu_vm() {
   gcloud compute instances create "$name" \
     --zone="$ZONE" \
     --machine-type="$MACHINE" \
@@ -52,7 +55,27 @@ else
     --scopes=https://www.googleapis.com/auth/cloud-platform \
     --metadata="$metadata" \
     --metadata-from-file="$files"
+}
+
+if [[ $DEVICE == tpu ]]; then
+  create_tpu_vm
+else
+  # GPUs run out per zone (ZONE_RESOURCE_POOL_EXHAUSTED); try the profile's zones in order.
+  created=false
+  for ZONE in "${ZONES[@]}"; do
+    echo "trying $ZONE"
+    if out=$(create_gpu_vm 2>&1); then
+      created=true
+      break
+    fi
+    if ! grep -q -E "RESOURCE_POOL_EXHAUSTED|does not have enough resources" <<<"$out"; then
+      echo "$out" >&2
+      exit 1
+    fi
+    echo "  $ZONE: no $ACCELERATOR available right now"
+  done
+  $created || { echo "no zone in ${ZONES[*]} has a $ACCELERATOR free; try again later" >&2; exit 1; }
 fi
 
-echo "$name is up. Setup is finished once /data/ready exists on the VM (a GPU's first boot also installs the fork)."
+echo "$name is up in $ZONE. Setup is finished once /data/ready exists on the VM (a GPU's first boot also installs the fork)."
 echo "connect: infra/ssh.sh $name    then on the VM: serve --dev Qwen3-4B --max-model-len 8192  (stop: serve stop)"
