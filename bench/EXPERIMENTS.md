@@ -1,0 +1,53 @@
+# Experiments
+
+All runs: Qwen3-4B, the team10 vLLM fork, SWE-bench sessions from LMCache Agentic Traces (pre-tokenized,
+content sha256 `facf97c7…`), replayed closed-loop with the original output lengths. TPU v5e
+(`v5litepod-1`) and GPU L4 run with the **same KV cache: 1,591 blocks × 32 tokens = 50,912 tokens**
+(`--block-size 32 --num-gpu-blocks-override 1591`), so memory pressure is identical and differences
+come from the hardware's speed and cost structure. Fresh server per run; prefix cache reset after a
+warm-up request. Results compare each policy with LRU **on the same platform** (the chips differ ~2.5×
+in absolute speed).
+
+## Experiment 1: does Continuum's 2 s TTL help on both platforms? (done)
+
+| | |
+|---|---|
+| Policies | LRU (vLLM prefix caching), Continuum static 2 s TTL (public implementation, cold estimator) |
+| Load | 2/4/6 agents × 16 sessions (`pilot`), 8/12/16 agents × 48 sessions (`pilot_load`) |
+| Tool gaps | recorded in the trace (p50 0.70 s, ~3% > 2 s) |
+| Sweeps | `pilot`, `pilot_load` (v5e); `l4_pilot`, `l4_pilot_load` (L4) |
+
+Finding: Continuum cuts prefill recompute from ~6.5× to ~1.5× of the minimum on both chips at the same
+memory pressure, but saves more time on the L4 (−26/−27% mean JCT at 12/16 agents) than on the
+v5e (−18/−20%): avoided recompute is worth less where prefill is relatively cheaper.
+
+## Experiment 2: does the paper's cost model improve on the fixed TTL, and on which chip? (this one)
+
+**Question.** The Continuum paper chooses each TTL from a cost model (Eq. 2) whose hardware term,
+Prefill-Reload, is profiled per hardware and fitted as a smooth quadratic, and whose memory cost
+cancels out. Does that rule beat the fixed 2 s TTL, and is its gain larger on the GPU than on the TPU
+(as experiment 1 suggests a GPU-shaped cost model would)?
+
+| | |
+|---|---|
+| Policies | LRU; Continuum static 2 s TTL; Continuum cost-based TTL (paper's Eq. 2, `ttl: "cost"`) |
+| Hardware term | per-chip prefill profile from `bench/profile.sh` (`gs://hpml-team10/profiles/<accelerator>.json`), quadratic fit as in the paper |
+| Estimator state | **warm**: tool-latency history from the ~440 trace sessions the measured 48 never use (`bench/data/tool_history/`, `build_tool_history.py`). The paper's rule leaves cold start only after K = 100 calls of a tool; with a warm history 96% of measured tool calls are past it. Both Continuum policies get the same history (static also uses it: it skips tools whose mean latency > 2 s). |
+| A: recorded gaps | 12/16/8 agents × 48 sessions; static + cost (LRU from `pilot_load`, unaffected by history) |
+| B: TraceLab gaps | 12/16 agents × 48 sessions; LRU + static + cost. Real tool latencies (Claude Code / Codex users, TraceLab v0.0.1) resampled per tool kind, gap seed 0, capped at 60 s (uncapped mean is 182 s per call); 26% of gaps > 2 s, so the TTL choice matters |
+| Sweeps | `v5e_cost_trace`, `v5e_cost_tracelab`, `l4_cost_trace`, `l4_cost_tracelab` |
+| Script | `bench/exp_cost.sh` (one VM per platform, `AUTORUN=bench/exp_cost.sh`) |
+
+**Readouts** (per platform, relative to that platform's LRU): mean / p90 JCT, TTFT p90, prefill
+amplification, preemptions; plus the TTLs the cost rule chose (Continuum timeline,
+`scheduler_timestamps`). The central comparison: (cost − static) on L4 vs. on v5e.
+
+**Expected if the paper's model is GPU-shaped:** cost ≥ static on both in regime B (it can decline to
+pin long tools and pin short ones longer), with a larger improvement on the L4; regime A changes little
+(almost every gap fits in 2 s already).
+
+**Limitations to state:** one seed per configuration; gaps capped at 60 s; replay outputs are filler
+tokens (`ignore_eos`), so tool names come from the trace (`this_func_call`) rather than parsed output;
+L4 ↔ v5e rather than the proposal's A100 ↔ v6e (A100 quota denied, v6e capacity unavailable).
+
+Not in this experiment: a TPU-aware cost model (next step), offloading policies, more seeds.
