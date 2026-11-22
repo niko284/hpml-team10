@@ -28,8 +28,9 @@ profile() {
   case "$1" in
     v5e)  DEVICE=tpu ZONES=(us-west4-a) ACCELERATOR=v5litepod-1 RUNTIME=v2-alpha-tpuv5-lite IMAGE=$TPU_IMAGE ;;
     v6e)  DEVICE=tpu ZONES=(us-east5-a) ACCELERATOR=v6e-1 RUNTIME=v2-alpha-tpuv6e IMAGE=$TPU_IMAGE ;;
-    l4)   DEVICE=gpu ZONES=(us-west4-a us-west4-c us-east4-a us-east4-c) ACCELERATOR=nvidia-l4
-          MACHINE=g2-standard-8 IMAGE=$GPU_IMAGE ;;
+    l4)   DEVICE=gpu ACCELERATOR=nvidia-l4 MACHINE=g2-standard-8 IMAGE=$GPU_IMAGE
+          ZONES=(us-west4-a us-west4-c us-east4-a us-east4-c us-central1-a us-central1-b us-central1-c
+                 us-east1-b us-east1-c us-east1-d us-west1-a us-west1-b us-west1-c) ;;
     a100) DEVICE=gpu ZONES=(us-west4-b) ACCELERATOR=nvidia-tesla-a100 MACHINE=a2-highgpu-1g IMAGE=$GPU_IMAGE ;;
     *) echo "unknown profile '$1' (expected: ${PROFILES[*]})" >&2; exit 1 ;;
   esac
