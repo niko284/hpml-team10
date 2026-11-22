@@ -27,7 +27,8 @@ build_gpu_image() {  # $1 = fork sha
     cd /data/src/vllm
     find vllm -name "*.py" -print0 | tar --null -cf - -T - | tar -xf - -C "$site"
     cd /   # python -c imports from the current directory first: check the installed package
-    python3 -c "import vllm, vllm._C, vllm.v1.core.estimate_with_func; print(\"vllm\", vllm.__version__, \"from\", vllm.__file__)"'
+    # CUDA kernels live in _C_stable_libtorch / _moe_C_stable_libtorch (no vllm._C on CUDA builds).
+    python3 -c "import vllm, vllm._C_stable_libtorch, vllm._moe_C_stable_libtorch, vllm.v1.core.estimate_with_func; print(\"vllm\", vllm.__version__, \"from\", vllm.__file__)"'
   docker commit --change 'ENTRYPOINT []' --change 'CMD []' team10-build "$tag" >/dev/null
   docker tag "$tag" team10/vllm-gpu:latest
   docker rm team10-build >/dev/null
