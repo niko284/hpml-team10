@@ -21,15 +21,19 @@ GPU_OS_IMAGE_PROJECT=ubuntu-os-accelerator-images
 
 PROFILES=(v5e v6e l4 a100)
 
-# VMs get internal IPs only, so a profile's region needs Cloud NAT (image pulls, pip, Hugging Face).
+# VMs get internal IPs only, so a profile's regions need Cloud NAT (image pulls, pip, Hugging Face);
+# TPU regions also need Private Google Access on the default subnet. NAT exists in us-west4,
+# us-east5 and us-east4. ZONES: GPU VMs try them in order (zones run out of GPUs); ZONE = first.
 profile() {
   case "$1" in
-    v5e)  DEVICE=tpu ZONE=us-west4-a ACCELERATOR=v5litepod-1 RUNTIME=v2-alpha-tpuv5-lite IMAGE=$TPU_IMAGE ;;
-    v6e)  DEVICE=tpu ZONE=us-east5-a ACCELERATOR=v6e-1 RUNTIME=v2-alpha-tpuv6e IMAGE=$TPU_IMAGE ;;
-    l4)   DEVICE=gpu ZONE=us-west4-a ACCELERATOR=nvidia-l4 MACHINE=g2-standard-8 IMAGE=$GPU_IMAGE ;;
-    a100) DEVICE=gpu ZONE=us-west4-b ACCELERATOR=nvidia-tesla-a100 MACHINE=a2-highgpu-1g IMAGE=$GPU_IMAGE ;;
+    v5e)  DEVICE=tpu ZONES=(us-west4-a) ACCELERATOR=v5litepod-1 RUNTIME=v2-alpha-tpuv5-lite IMAGE=$TPU_IMAGE ;;
+    v6e)  DEVICE=tpu ZONES=(us-east5-a) ACCELERATOR=v6e-1 RUNTIME=v2-alpha-tpuv6e IMAGE=$TPU_IMAGE ;;
+    l4)   DEVICE=gpu ZONES=(us-west4-a us-west4-c us-east4-a us-east4-c) ACCELERATOR=nvidia-l4
+          MACHINE=g2-standard-8 IMAGE=$GPU_IMAGE ;;
+    a100) DEVICE=gpu ZONES=(us-west4-b) ACCELERATOR=nvidia-tesla-a100 MACHINE=a2-highgpu-1g IMAGE=$GPU_IMAGE ;;
     *) echo "unknown profile '$1' (expected: ${PROFILES[*]})" >&2; exit 1 ;;
   esac
+  ZONE=${ZONES[0]}
 }
 
 owner() {
@@ -64,16 +68,19 @@ ship_all() {
   echo "$out"
 }
 
-# Find a VM by name across profiles; sets ZONE and DEVICE.
+# Find a VM by name across profiles and their zones; sets ZONE and DEVICE.
 find_vm() {  # $1 = name
-  local p
+  local p z
   for p in "${PROFILES[@]}"; do
     profile "$p"
-    if [[ $DEVICE == tpu ]]; then
-      gcloud alpha compute tpus tpu-vm list --zone="$ZONE" --format='value(name.basename())' | grep -qx "$1" && return 0
-    else
-      gcloud compute instances list --zones="$ZONE" --format='value(name)' | grep -qx "$1" && return 0
-    fi
+    for z in "${ZONES[@]}"; do
+      ZONE=$z
+      if [[ $DEVICE == tpu ]]; then
+        gcloud alpha compute tpus tpu-vm list --zone="$ZONE" --format='value(name.basename())' | grep -qx "$1" && return 0
+      else
+        gcloud compute instances list --zones="$ZONE" --format='value(name)' | grep -qx "$1" && return 0
+      fi
+    done
   done
   return 1
 }

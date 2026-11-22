@@ -5,6 +5,7 @@ source common.sh
 
 for p in "${PROFILES[@]}"; do
   profile "$p"
+  [[ $DEVICE == tpu ]] || continue
   echo "== $p ($ZONE): TPU VMs (billing)"
   gcloud alpha compute tpus tpu-vm list --zone="$ZONE" \
     --format='table(name.basename(), acceleratorType, state, createTime)'

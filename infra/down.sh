@@ -14,10 +14,12 @@ for p in "${PROFILES[@]}"; do
       gcloud alpha compute tpus queued-resources delete "$qr" --zone="$ZONE" --force --quiet
     done
   else
-    for vm in $(gcloud compute instances list --zones="$ZONE" --format='value(name)'); do
-      [[ $vm == "$me"-* ]] || continue
-      echo "deleting $vm ($ZONE)"
-      gcloud compute instances delete "$vm" --zone="$ZONE" --quiet
+    for z in "${ZONES[@]}"; do
+      for vm in $(gcloud compute instances list --zones="$z" --format='value(name)'); do
+        [[ $vm == "$me"-* ]] || continue
+        echo "deleting $vm ($z)"
+        gcloud compute instances delete "$vm" --zone="$z" --quiet
+      done
     done
   fi
 done
