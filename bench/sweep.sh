@@ -6,6 +6,10 @@
 #   e.g. bench/sweep.sh pilot "2 4 6" --num-sessions 16 --max-context 16384
 # env: MODEL (default Qwen3-4B), SERVE_ARGS (default "--max-model-len 16384"),
 #      POLICIES (default "baseline continuum"), TRACE (default /data/traces/qwen3/sessions.jsonl.gz)
+# Policies: baseline (LRU), continuum (static TTL, 2 s), continuum-cost (the paper's cost-based TTL,
+#   needs PROFILE). Continuum options go to vLLM as --additional-config '{"continuum":{...}}':
+#      HISTORY  warm tool-latency history for both Continuum policies (bench/data/tool_history/*.json)
+#      PROFILE  prefill profile for continuum-cost (default /data/profiles/<accelerator>.json)
 # Results: /data/results/runs/<sweep>/<policy>_c<N>/ (run_info.json, replay/summary.json, ...); `save` uploads.
 set -uo pipefail
 bench="$(cd "$(dirname "$0")" && pwd)"
@@ -18,10 +22,27 @@ POLICIES="${POLICIES:-baseline continuum}"
 TRACE="${TRACE:-/data/traces/qwen3/sessions.jsonl.gz}"
 [[ -f $TRACE ]] || { echo "no trace at $TRACE; run bench/prepare_traces.sh" >&2; exit 1; }
 
+HISTORY="${HISTORY:-}"
+PROFILE="${PROFILE:-/data/profiles/$(. /etc/team10.env; echo "$ACCELERATOR").json}"
+[[ -z $HISTORY || -f $HISTORY ]] || { echo "no history file at $HISTORY" >&2; exit 1; }
+if [[ " $POLICIES " == *" continuum-cost "* && ! -f $PROFILE ]]; then
+  echo "continuum-cost needs a prefill profile; none at $PROFILE (bench/profile.sh, then copy to /data/profiles)" >&2
+  exit 1
+fi
+
+# Continuum config as one JSON word (no spaces: it goes through word splitting below).
+continuum_config() {  # $1 = ttl mode
+  local cfg="\"ttl\":\"$1\""
+  [[ -z $HISTORY ]] || cfg+=",\"history\":\"$HISTORY\""
+  [[ $1 != cost ]] || cfg+=",\"profile\":\"$PROFILE\""
+  echo "--additional-config {\"continuum\":{$cfg}}"
+}
+
 policy_args() {
   case $1 in
     baseline) ;;
-    continuum) echo "--scheduling-policy continuum" ;;
+    continuum) echo "--scheduling-policy continuum $(continuum_config static)" ;;
+    continuum-cost) echo "--scheduling-policy continuum $(continuum_config cost)" ;;
     *) echo "unknown policy $1" >&2; return 1 ;;
   esac
 }

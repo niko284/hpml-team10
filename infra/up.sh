@@ -14,14 +14,21 @@ duration="${2:-4h}"
 src=$(ship_all) || { echo "could not ship the code to GCS; nothing was created" >&2; exit 1; }
 metadata="team10-device=$DEVICE,team10-image=$IMAGE,team10-accelerator=$ACCELERATOR"
 metadata+=",team10-src=${src// /;},team10-vllm-base=$VLLM_BASE,team10-vllm-version=$VLLM_BASE_VERSION"
+metadata+=",team10-name=$name"
 files="startup-script=vm_setup.sh,team10-serve=serve.sh,team10-save=save.sh,team10-fetch-src=fetch_src.sh"
 # AUTORUN="bench/profile.sh" infra/up.sh ...: the VM runs it once after setup, then `save`
-# (log: gs://hpml-team10/results/autorun_<accelerator>.log). See vm_setup.sh.
+# (log: gs://hpml-team10/results/autorun_<accelerator>[_<AUTORUN_NAME>].log). With AUTODELETE=1
+# the VM deletes itself afterwards. See vm_setup.sh.
 if [[ -n ${AUTORUN:-} ]]; then
   autorun_file=$(mktemp)
   printf '%s\n' "$AUTORUN" > "$autorun_file"
   files+=",team10-autorun=$autorun_file"
   echo "autorun after setup: $AUTORUN"
+  [[ -z ${AUTORUN_NAME:-} ]] || metadata+=",team10-autorun-name=$AUTORUN_NAME"
+  if [[ ${AUTODELETE:-0} == 1 ]]; then
+    metadata+=",team10-autodelete=1"
+    echo "the VM deletes itself after the job and its save"
+  fi
 fi
 
 create_tpu_vm() {

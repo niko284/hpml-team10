@@ -14,7 +14,7 @@ CACHE=
 [[ $DEVICE == tpu ]] && CACHE=gs://hpml-team10/xla-cache/$ACCELERATOR/${IMAGE##*:}
 
 rm -f /data/ready
-mkdir -p /data/hf /data/xla-cache /data/results /data/traces /data/src
+mkdir -p /data/hf /data/xla-cache /data/results /data/traces /data/profiles /data/src
 cat > /etc/team10.env <<EOF
 DEVICE=$DEVICE
 IMAGE=$IMAGE
@@ -61,6 +61,7 @@ sync_down() {
 }
 sync_down gs://hpml-team10/hf /data/hf
 sync_down gs://hpml-team10/traces /data/traces
+sync_down gs://hpml-team10/profiles /data/profiles   # prefill profiles (<accelerator>.json) for continuum-cost
 [[ -z $CACHE ]] || sync_down "$CACHE" /data/xla-cache
 
 wait "$pull"
@@ -74,15 +75,28 @@ touch /data/ready
 
 # Optional one-shot job from `AUTORUN=... infra/up.sh` (e.g. bench/profile.sh): runs once, after
 # setup, in its own systemd unit (so it outlives this startup script) from /data/src/hpml-team10.
-# Its log goes to /data/results/autorun_<accelerator>.log and it ends with `save`, so results and
-# log reach gs://hpml-team10/results without anyone logging in.
+# Its log goes to /data/results/autorun_<accelerator>[_<AUTORUN_NAME>].log and it ends with `save`,
+# so results and log reach gs://hpml-team10/results without anyone logging in. With AUTODELETE=1
+# the VM then deletes itself (stops billing, frees the single GPU quota slot).
 autorun=$(md team10-autorun || true)
 if [[ -n $autorun && ! -f /data/autorun.started ]]; then
   touch /data/autorun.started
   printf '%s\n' "$autorun" > /data/autorun.sh
+  label=$(md team10-autorun-name || true)
+  delete_cmd=
+  if [[ $(md team10-autodelete || true) == 1 ]]; then
+    name=$(md team10-name)
+    zone=$(curl -sf -H 'Metadata-Flavor: Google' http://metadata.google.internal/computeMetadata/v1/instance/zone)
+    zone=${zone##*/}
+    if [[ $DEVICE == tpu ]]; then
+      delete_cmd="gcloud alpha compute tpus queued-resources delete $name --zone=$zone --force --quiet --async || gcloud compute tpus queued-resources delete $name --zone=$zone --force --quiet --async"
+    else
+      delete_cmd="gcloud compute instances delete $name --zone=$zone --quiet"
+    fi
+  fi
   cat > /data/autorun_runner.sh <<EOF
 #!/usr/bin/env bash
-log=/data/results/autorun_${ACCELERATOR}.log
+log=/data/results/autorun_${ACCELERATOR}${label:+_$label}.log
 cd /data/src/hpml-team10
 {
   date -u
@@ -92,6 +106,11 @@ cd /data/src/hpml-team10
   date -u
 } > "\$log" 2>&1
 /usr/local/bin/save >> "\$log" 2>&1
+if [[ -n "$delete_cmd" ]]; then
+  echo "autodelete at \$(date -u)" >> "\$log"
+  /usr/local/bin/save >> /dev/null 2>&1
+  $delete_cmd
+fi
 EOF
   systemd-run --unit=team10-autorun --collect --setenv=HOME=/root \
     --setenv=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin bash /data/autorun_runner.sh
