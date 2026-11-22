@@ -61,12 +61,30 @@ ship() {  # $1 = git checkout, $2 = ref, $3 = name
 }
 
 # `fetch-src` arguments for everything that should be on a VM, e.g. hpml-team10=gs://...
+# Fails (non-zero, nothing printed) if any source cannot be shipped: bash ignores `set -e` inside
+# command substitutions, so every ship result is checked explicitly.
 ship_all() {
-  local out
-  out="hpml-team10=$(ship "$ROOT" HEAD hpml-team10)"
-  [[ -z $VLLM_SRC ]] || out+=" vllm=$(ship "$VLLM_SRC" "$VLLM_REF" vllm)"
-  [[ -z $TPU_INFERENCE_SRC ]] || out+=" tpu_inference=$(ship "$TPU_INFERENCE_SRC" "$TPU_INFERENCE_REF" tpu_inference)"
+  local out url
+  url=$(ship "$ROOT" HEAD hpml-team10) && [[ -n $url ]] || return 1
+  out="hpml-team10=$url"
+  if [[ -n $VLLM_SRC ]]; then
+    url=$(ship "$VLLM_SRC" "$VLLM_REF" vllm) && [[ -n $url ]] || return 1
+    out+=" vllm=$url"
+  fi
+  if [[ -n $TPU_INFERENCE_SRC ]]; then
+    url=$(ship "$TPU_INFERENCE_SRC" "$TPU_INFERENCE_REF" tpu_inference) && [[ -n $url ]] || return 1
+    out+=" tpu_inference=$url"
+  fi
   echo "$out"
+}
+
+# The infra/ scripts create and manage VMs from your own machine (they need git checkouts and
+# your gcloud identity). On a VM, gcloud acts as the VM's service account and there is no .git.
+not_on_vm() {
+  if [[ -f /etc/team10.env ]]; then
+    echo "this is a team10 VM; run infra/$(basename "$0") from your own machine" >&2
+    exit 1
+  fi
 }
 
 # Find a VM by name across profiles and their zones; sets ZONE and DEVICE.
@@ -77,9 +95,9 @@ find_vm() {  # $1 = name
     for z in "${ZONES[@]}"; do
       ZONE=$z
       if [[ $DEVICE == tpu ]]; then
-        gcloud alpha compute tpus tpu-vm list --zone="$ZONE" --format='value(name.basename())' | grep -qx "$1" && return 0
+        gcloud alpha compute tpus tpu-vm list --zone="$ZONE" --format='value(name.basename())' 2>/dev/null | grep -qx "$1" && return 0
       else
-        gcloud compute instances list --zones="$ZONE" --format='value(name)' | grep -qx "$1" && return 0
+        gcloud compute instances list --zones="$ZONE" --format='value(name)' 2>/dev/null | grep -qx "$1" && return 0
       fi
     done
   done
