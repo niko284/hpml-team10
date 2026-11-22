@@ -75,6 +75,7 @@ touch /data/ready
 
 # Optional one-shot job from `AUTORUN=... infra/up.sh` (e.g. bench/profile.sh): runs once, after
 # setup, in its own systemd unit (so it outlives this startup script) from /data/src/hpml-team10.
+# PATH must include /snap/bin: gcloud (used by `save`) is a snap on these images.
 # Its log goes to /data/results/autorun_<accelerator>[_<AUTORUN_NAME>].log and it ends with `save`,
 # so results and log reach gs://hpml-team10/results without anyone logging in. With AUTODELETE=1
 # the VM then deletes itself (stops billing, frees the single GPU quota slot).
@@ -113,5 +114,5 @@ if [[ -n "$delete_cmd" ]]; then
 fi
 EOF
   systemd-run --unit=team10-autorun --collect --setenv=HOME=/root \
-    --setenv=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin bash /data/autorun_runner.sh
+    --setenv=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin bash /data/autorun_runner.sh
 fi
