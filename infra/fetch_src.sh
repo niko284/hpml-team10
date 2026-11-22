@@ -26,6 +26,7 @@ build_gpu_image() {  # $1 = fork sha
     site=$(python3 -c "import os, vllm; print(os.path.dirname(os.path.dirname(vllm.__file__)))")
     cd /data/src/vllm
     find vllm -name "*.py" -print0 | tar --null -cf - -T - | tar -xf - -C "$site"
+    cd /   # python -c imports from the current directory first: check the installed package
     python3 -c "import vllm, vllm._C, vllm.v1.core.estimate_with_func; print(\"vllm\", vllm.__version__, \"from\", vllm.__file__)"'
   docker commit --change 'ENTRYPOINT []' --change 'CMD []' team10-build "$tag" >/dev/null
   docker tag "$tag" team10/vllm-gpu:latest
