@@ -102,9 +102,12 @@ json.dump({
 }, open(out, "w"), indent=2)
 EOF
 
+# VLLM_WORKER_SHUTDOWN_TIMEOUT_SECONDS: with the default --shutdown-timeout 0 the API server
+# force-kills the EngineCore right after SIGTERM, before the scheduler's shutdown writes
+# scheduler_timestamps. Setting it gives the engine a teardown window (it exits when done).
 docker run -d --name vllm --label "team10.run=$run" --net host --shm-size=16G \
   "${device_args[@]}" -v /data:/data "${mounts[@]}" \
-  -e VLLM_SERVER_DEV_MODE=1 -e RUN_OUTPUT_DIR="$run" \
+  -e VLLM_SERVER_DEV_MODE=1 -e RUN_OUTPUT_DIR="$run" -e VLLM_WORKER_SHUTDOWN_TIMEOUT_SECONDS=60 \
   --entrypoint vllm "$image" serve "/data/hf/$model" "${serve_args[@]}" >/dev/null
 
 # Wait for the server; then record the cache config it actually chose (block size, KV blocks, ...).
