@@ -1,0 +1,31 @@
+{
+  "date": "2026-11-22T00:45:26+0000",
+  "host": "t1v-n-d78558af-w-0",
+  "device": "tpu",
+  "accelerator": "v5litepod-1",
+  "gpu": null,
+  "image": "vllm/vllm-tpu:v0.33.0",
+  "image_id": "sha256:c31cac8c50caad1cf290f29d1234505d6a520261b2ebb9a27500761638ecaa2c",
+  "base_image": "vllm/vllm-tpu:v0.33.0",
+  "base_image_digest": "vllm/vllm-tpu@sha256:86b343daa7245585b18b93aeeb8d1945d796aa0a0136cd546c92fbb569f27ac1",
+  "dev": true,
+  "vllm_fork_commit": "14a9c2d1299951993e134ea9489792193bf0459c",
+  "vllm_base_commit": "7b77ed581d92fa14e34ab43344837bb1ca1b4257",
+  "tpu_inference_fork_commit": null,
+  "hpml_team10_commit": "091173e253b9d3cfcafd9c66fbf18e1b568fe5cc",
+  "model": "Qwen3-4B",
+  "serve_args": [
+    "--served-model-name",
+    "Qwen3-4B",
+    "--port",
+    "8000",
+    "--enable-prefix-caching",
+    "--enable-prompt-tokens-details",
+    "--generation-config",
+    "vllm",
+    "--max-model-len",
+    "16384",
+    "--scheduling-policy",
+    "continuum"
+  ]
+}
