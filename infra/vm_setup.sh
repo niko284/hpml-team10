@@ -71,3 +71,28 @@ src=$(md team10-src || true)
 [[ -z $src ]] || /usr/local/bin/fetch-src ${src//;/ }
 
 touch /data/ready
+
+# Optional one-shot job from `AUTORUN=... infra/up.sh` (e.g. bench/profile.sh): runs once, after
+# setup, in its own systemd unit (so it outlives this startup script) from /data/src/hpml-team10.
+# Its log goes to /data/results/autorun_<accelerator>.log and it ends with `save`, so results and
+# log reach gs://hpml-team10/results without anyone logging in.
+autorun=$(md team10-autorun || true)
+if [[ -n $autorun && ! -f /data/autorun.started ]]; then
+  touch /data/autorun.started
+  printf '%s\n' "$autorun" > /data/autorun.sh
+  cat > /data/autorun_runner.sh <<EOF
+#!/usr/bin/env bash
+log=/data/results/autorun_${ACCELERATOR}.log
+cd /data/src/hpml-team10
+{
+  date -u
+  echo "+ \$(cat /data/autorun.sh)"
+  bash /data/autorun.sh
+  echo "autorun exit status \$?"
+  date -u
+} > "\$log" 2>&1
+/usr/local/bin/save >> "\$log" 2>&1
+EOF
+  systemd-run --unit=team10-autorun --collect --setenv=HOME=/root \
+    --setenv=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin bash /data/autorun_runner.sh
+fi
