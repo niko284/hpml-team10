@@ -1,0 +1,7 @@
+# Large or noisy raw files stay in gs://hpml-team10/results only (plots/fetch_results.sh copies them).
+requests.jsonl
+sessions.jsonl
+server.log
+scheduler_timestamps
+scheduler_timestamps.tmp
+*.log
