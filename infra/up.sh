@@ -4,12 +4,13 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 source common.sh
+not_on_vm
 
 profile "${1:?usage: up.sh <v5e|v6e|l4|a100> [max-run-duration, default 4h]}"
 name="$(owner)-$1"
 duration="${2:-4h}"
 
-src=$(ship_all)
+src=$(ship_all) || { echo "could not ship the code to GCS; nothing was created" >&2; exit 1; }
 metadata="team10-device=$DEVICE,team10-image=$IMAGE,team10-accelerator=$ACCELERATOR"
 metadata+=",team10-src=${src// /;},team10-vllm-base=$VLLM_BASE,team10-vllm-version=$VLLM_BASE_VERSION"
 files="startup-script=vm_setup.sh,team10-serve=serve.sh,team10-save=save.sh,team10-fetch-src=fetch_src.sh"

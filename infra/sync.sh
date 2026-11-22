@@ -5,10 +5,11 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 source common.sh
+not_on_vm
 
 name="${1:?usage: sync.sh <vm-name>}"
 find_vm "$name" || { echo "no VM named '$name'; infra/status.sh lists what exists" >&2; exit 1; }
-src=$(ship_all)
+src=$(ship_all) || { echo "could not ship the code to GCS; nothing was created" >&2; exit 1; }
 repo=${src%% *}   # hpml-team10=gs://...
 vm_ssh "$name" --command="set -e
 sudo fetch-src $repo
