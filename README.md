@@ -24,6 +24,16 @@ in the fork. Its default `fcfs` policy is upstream vLLM (prefix caching, LRU evi
 | `l4` | NVIDIA L4 (24 GB) | `g2-standard-8`, us-west4-a | `vllm/vllm-openai:v0.33.0` + fork |
 | `a100` | NVIDIA A100 (40 GB) | `a2-highgpu-1g`, us-west4-b | `vllm/vllm-openai:v0.33.0` + fork |
 
+VMs have internal IPs only, so each region needs Cloud NAT (and, for TPUs, Private Google Access on
+the `default` subnet). `up.sh l4` tries 13 L4 zones and skips regions without NAT. To add a region:
+
+```bash
+R=us-central1   # example
+gcloud compute routers create team10-router-$R --network=default --region=$R --project hpml-project-514602
+gcloud compute routers nats create team10-nat --router=team10-router-$R --region=$R \
+  --auto-allocate-nat-external-ips --nat-all-subnet-ip-ranges --project hpml-project-514602
+```
+
 How the fork gets onto each platform:
 - **TPU:** vLLM in the image is pure Python, installed editable at `/workspace/vllm`. `serve --dev`
   mounts the fork over it.

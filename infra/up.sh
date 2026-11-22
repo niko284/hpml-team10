@@ -61,8 +61,14 @@ if [[ $DEVICE == tpu ]]; then
   create_tpu_vm
 else
   # GPUs run out per zone (ZONE_RESOURCE_POOL_EXHAUSTED); try the profile's zones in order.
+  # VMs have internal IPs only, so skip regions without Cloud NAT (setup could not download anything).
+  nat_regions=" $(gcloud compute routers list --format='value(region.basename())' | tr '\n' ' ') "
   created=false
   for ZONE in "${ZONES[@]}"; do
+    if [[ $nat_regions != *" ${ZONE%-*} "* ]]; then
+      echo "skipping $ZONE: no Cloud NAT in ${ZONE%-*} (create one: see README "Machines")"
+      continue
+    fi
     echo "trying $ZONE"
     if out=$(create_gpu_vm 2>&1); then
       created=true
