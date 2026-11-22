@@ -70,6 +70,7 @@ serve --dev --run smoke Qwen3-4B --max-model-len 16384 --scheduling-policy conti
 sudo docker exec vllm python3 /data/src/hpml-team10/bench/scripts/smoke_test.py   # another shell
 serve stop                           # graceful: writes Continuum's scheduler_timestamps
 bench/sweep.sh pilot "2 4 6" --num-sessions 16 --max-context 16384
+bench/profile.sh                     # recompute-cost curve (Prefill-Reload) on an idle server
 save                                 # uploads /data/results, /data/traces, the TPU compile cache
 
 # locally
