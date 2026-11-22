@@ -5,7 +5,7 @@
 #   A  recorded tool gaps   : continuum + continuum-cost at 12/16/8 agents (LRU reused from pilot_load)
 #   B  TraceLab tool gaps   : baseline + continuum + continuum-cost at 12/16 agents (gaps capped at 60 s)
 # Sweeps: <device>_cost_trace and <device>_cost_tracelab under /data/results/runs/ (device: v5e | l4).
-# Needs /data/profiles/<accelerator>.json (bench/profile.sh output, synced from gs://hpml-team10/profiles).
+# Uses /data/profiles/<accelerator>.json (synced from gs://hpml-team10/profiles), or profiles first.
 set -uo pipefail
 bench="$(cd "$(dirname "$0")" && pwd)"
 source /etc/team10.env
@@ -16,6 +16,16 @@ case $ACCELERATOR in
 esac
 export SERVE_ARGS="--max-model-len 16384 --block-size 32 --num-gpu-blocks-override 1591"
 common=(--num-sessions 48 --max-context 16384)
+
+# The cost rule needs this chip's prefill profile. If none was synced from gs://hpml-team10/profiles,
+# measure it now on the same server settings (bench/profile.sh) and publish it for later runs.
+profile=/data/profiles/$ACCELERATOR.json
+if [[ ! -f $profile ]]; then
+  "$bench/profile.sh" || { echo "profiling failed" >&2; exit 1; }
+  cp "/data/results/runs/profile_$ACCELERATOR/prefill_profile.json" "$profile"
+  gcloud storage cp "$profile" "gs://hpml-team10/profiles/$ACCELERATOR.json"
+  save >/dev/null 2>&1
+fi
 
 # A: recorded gaps (most < 2 s). Warm history from the trace's other sessions.
 HISTORY="$bench/data/tool_history/trace.json" POLICIES="continuum continuum-cost" \
