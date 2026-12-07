@@ -21,7 +21,7 @@ import re
 import statistics
 import sys
 
-ROOT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(__file__), "..", "results")
+ROOT = sys.argv[1] if __name__ == "__main__" and len(sys.argv) > 1 else os.path.join(os.path.dirname(__file__), "..", "results")
 COMPILE_RE = re.compile(r"Compilation of|Compiling |compiling ", re.I)
 ASYNC_RE = re.compile(r"Scheduler: policy=\S+ async_scheduling=(\w+)")
 
@@ -84,35 +84,40 @@ def fmt(x, f="{:.2f}"):
     return "" if x is None else f.format(x)
 
 
-rows = []
-for d in sorted(glob.glob(os.path.join(ROOT, "runs", "*", "*"))):
-    summ = os.path.join(d, "replay", "summary.json")
-    if not os.path.exists(summ):
-        continue
-    s = json.load(open(summ))
-    tl = timeline(os.path.join(d, "scheduler_timestamps"))
-    lg = server_log(os.path.join(d, "server.log"))
-    pre = (s.get("server_counters_delta") or {}).get("num_preemptions")
-    row = [os.path.relpath(d, os.path.join(ROOT, "runs")).replace(os.sep, "/"),
-           fmt(s.get("jct_mean"), "{:.1f}"), fmt(s.get("cache_hit_rate"), "{:.1%}"), fmt(pre, "{:.0f}")]
-    if tl and (tl["pins"] or tl["nopins"]):
-        src = ", ".join(f"{k} {v}" for k, v in sorted(tl["src"].items()))
-        row += [str(tl["pins"]), str(tl["nopins"]), src,
-                fmt(statistics.median(tl["ttls"]) if tl["ttls"] else None),
-                fmt(pct(tl["ttls"], 0.9)), fmt(max(tl["ttls"]) if tl["ttls"] else None),
-                f"{tl['returned']}/{tl['expired']}", fmt(statistics.mean(tl["holds"]) if tl["holds"] else None),
-                str(tl["open_at_end"])]
-    else:
-        row += [""] * 9
-    row += [fmt(s.get("kv_usage_settled"), "{:.1%}"), "" if not lg else str(lg["compiles"]),
-            (lg or {}).get("async_sched") or ""]
-    rows.append(row)
+def main(root=ROOT):
+    rows = []
+    for d in sorted(glob.glob(os.path.join(root, "runs", "*", "*"))):
+        summ = os.path.join(d, "replay", "summary.json")
+        if not os.path.exists(summ):
+            continue
+        s = json.load(open(summ))
+        tl = timeline(os.path.join(d, "scheduler_timestamps"))
+        lg = server_log(os.path.join(d, "server.log"))
+        pre = (s.get("server_counters_delta") or {}).get("num_preemptions")
+        row = [os.path.relpath(d, os.path.join(root, "runs")).replace(os.sep, "/"),
+               fmt(s.get("jct_mean"), "{:.1f}"), fmt(s.get("cache_hit_rate"), "{:.1%}"), fmt(pre, "{:.0f}")]
+        if tl and (tl["pins"] or tl["nopins"]):
+            src = ", ".join(f"{k} {v}" for k, v in sorted(tl["src"].items()))
+            row += [str(tl["pins"]), str(tl["nopins"]), src,
+                    fmt(statistics.median(tl["ttls"]) if tl["ttls"] else None),
+                    fmt(pct(tl["ttls"], 0.9)), fmt(max(tl["ttls"]) if tl["ttls"] else None),
+                    f"{tl['returned']}/{tl['expired']}", fmt(statistics.mean(tl["holds"]) if tl["holds"] else None),
+                    str(tl["open_at_end"])]
+        else:
+            row += [""] * 9
+        row += [fmt(s.get("kv_usage_settled"), "{:.1%}"), "" if not lg else str(lg["compiles"]),
+                (lg or {}).get("async_sched") or ""]
+        rows.append(row)
 
-head = ["run", "JCT mean (s)", "hit rate", "preempt.", "pins", "no-pins", "decisions by ttl_source",
-        "TTL p50", "TTL p90", "TTL max", "returned/expired", "mean hold (s)", "open pins at end",
-        "KV usage after settle", "compiles after init",
-        "async sched."]
-print("| " + " | ".join(head) + " |")
-print("|" + "---|" * len(head))
-for r in rows:
-    print("| " + " | ".join(r) + " |")
+    head = ["run", "JCT mean (s)", "hit rate", "preempt.", "pins", "no-pins", "decisions by ttl_source",
+            "TTL p50", "TTL p90", "TTL max", "returned/expired", "mean hold (s)", "open pins at end",
+            "KV usage after settle", "compiles after init",
+            "async sched."]
+    print("| " + " | ".join(head) + " |")
+    print("|" + "---|" * len(head))
+    for r in rows:
+        print("| " + " | ".join(r) + " |")
+
+
+if __name__ == "__main__":
+    main()
