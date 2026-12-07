@@ -66,3 +66,18 @@ rule, fed each chip's measured Prefill-Reload, picks a median 0.5 s (up to 3.7 s
 0.2 s (never above 0.4 s) on the v5e, where recompute is ~3× cheaper (8k tokens: 0.53 s vs. ~1.7 s).
 Hold cost and the queueing term dominate the v5e's benefit. The v5e's prefill curve also has a
 2,048-token sawtooth (±20 ms) that the quadratic ignores (plots/profiles/).
+
+## Step 1: sanity checks and run-to-run noise (final-results plan)
+
+**Checks on experiments 1–2** (`plots/sanity_check.py`): every Continuum run makes ~450 pin decisions;
+35/488 are `no_tool` (the trace's turns without a tool call), so the replayer sends `this_func_call`.
+The cost rule falls back to all tools' history 18 times per run (`ttl_source: global`), never to
+`default`. Its TTLs on the v5e: median 0.19–0.25 s, max 0.38 s with TraceLab gaps, but median 0.75 s
+with recorded gaps. With TraceLab gaps the static rule pins only 123 of 488 turns (330 skipped
+because the tool's mean latency is over 2 s), so "2 s TTL" there is mostly scheduling already. No
+compiles after engine init in any run. One request lost to a client keep-alive race in both
+`v5e_cost_trace/*_c16` runs (1 of 537); `replay.py` now retries it.
+
+**Noise** (`bench/exp_noise.sh`, sweeps `<device>_noise_r1..3`): experiment 2's 16-agent TraceLab
+cell (LRU, static 2 s, cost) repeated 3× with identical settings, repetitions interleaved. The spread
+of each policy's Δ JCT vs. LRU sets what counts as a real difference in steps 2–3.
