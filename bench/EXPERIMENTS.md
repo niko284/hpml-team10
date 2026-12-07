@@ -85,39 +85,44 @@ of each policy's Δ JCT vs. LRU sets what counts as a real difference in steps 2
 ## Steps 2–3: pinning vs. scheduling, and memory pressure (`bench/exp_final.sh`)
 
 Fork commit 3df08b70 or later (`queue`, `pin_release`, `hold_cost` in CONTINUUM_PORT.md); defaults
-are unchanged from experiment 2. Sweeps `<device>_final_r<k>_<A|B>`, 3 repetitions, repetition the
-outer loop. The scheduler now logs the resolved `async_scheduling` (default, same as before).
+are unchanged from experiment 2. The scheduler now logs the resolved `async_scheduling`.
 
-| Policy (`sweep.sh` name) | Queue order | Hold time | v5e | L4 |
+**Trimmed plan** (what runs; the handoff's full grid, ~22 h on v5e + ~17 h on L4, is `FULL=1`).
+Every cell is 16 agents with TraceLab gaps (B), where the TTL choice and memory pressure matter.
+Sweeps `<device>_final_r<k>_B`; on the v5e, LRU / 2 s / cost come from the noise sweeps
+`v5e_noise_r<k>` (same cell and settings, fork 9192474, whose defaults behave identically).
+
+| Policy (`sweep.sh` name) | Queue order | Hold time | v5e (3 reps) | L4 (2 reps) |
 |---|---|---|---|---|
-| LRU (`baseline`) | stock FCFS | 0 | B 8/16/24, A 8/16/24 | B 8/16 |
-| TTL 0 (`continuum-ttl0`) | job-level FCFS | 0 | B 8/16 | B 8/16 |
-| 2 s (`continuum`) | job-level FCFS | 2 s (0 if the tool's mean > 2 s) | B 8/16/24, A 8/16/24 | B 8/16 |
-| cost (`continuum-cost`) | job-level FCFS | Eq. 2 | B 8/16/24, A 8/16/24 | B 8/16 |
-| pin only (`continuum-pinonly`) | stock FCFS | 2 s | B 16 | B 16 |
-| fixed TTL sweep (`continuum-ttl{0.25,0.5,1,4}`) | job-level FCFS | X s (also the cutoff) | B 16 | B 16 |
-| cost + pressure (`continuum-cost-pressure`) | job-level FCFS | Eq. 2, holding rate max(1, odds(u)/odds(0.8)) | B 8/16/24, A 8/16/24 | – |
-| cost + release (`continuum-cost-release`) | job-level FCFS | Eq. 2, pins released before preempting | B 8/16/24, A 8/16/24 | – |
+| LRU (`baseline`) | stock FCFS | 0 | noise runs | ✓ |
+| TTL 0 (`continuum-ttl0`) | job-level FCFS | 0 | ✓ | ✓ |
+| 2 s (`continuum`) | job-level FCFS | 2 s (0 if the tool's mean > 2 s) | noise runs | exp. 2 (1 run) |
+| cost (`continuum-cost`) | job-level FCFS | Eq. 2 | noise runs | ✓ |
+| pin only (`continuum-pinonly`) | stock FCFS | 2 s | ✓ | – |
+| TTL 0.5 s (`continuum-ttl0.5`) | job-level FCFS | 0.5 s (also the cutoff) | ✓ | – |
+| cost + pressure (`continuum-cost-pressure`) | job-level FCFS | Eq. 2, holding rate max(1, odds(u)/odds(0.8)) | ✓ | – |
+| cost + release (`continuum-cost-release`) | job-level FCFS | Eq. 2, pins released before preempting | ✓ | – |
+
+Dropped from the handoff's plan for time: 8 and 24 agents, recorded gaps (A), the rest of the fixed
+TTL sweep (0.25 / 1 / 4 s), pin only and the sweep on the L4, a third L4 repetition.
 
 Caveats fixed in advance:
 - TTL 0 and pin only keep Continuum's preemption victim (running request of the latest-arriving
   job), not stock vLLM's (last scheduled). So "TTL 0" = Continuum's queue order + its victim choice.
-- With TraceLab gaps the 2 s rule already pins only ~25% of turns (step 1), so "2 s" in regime B is
-  close to TTL 0 by construction; `static_ttl` is also the mean-latency cutoff, so the sweep's 4 s
-  pins more tools as well as longer.
+- With TraceLab gaps the 2 s rule already pins only ~25% of turns (step 1), so "2 s" here is close
+  to TTL 0 by construction. `static_ttl` is also the mean-latency cutoff, so TTL 0.5 s skips tools
+  whose mean is over 0.5 s.
 - `pressure_pivot` 0.8 was chosen from experiment 2's logs (median KV usage 82–93% at 16 agents),
   not from these runs.
 - Why "cost + release" was added: under Continuum a pin is released for a running request only
   when at most one request runs, so with 2+ running, held memory becomes preemptions. A pressure
   term only shortens future pins; releasing frees memory when it runs out.
 
-**Predictions** (written before any step 2–3 run; deltas are mean JCT vs. the chip's LRU, B16
-unless noted):
+**Predictions** (written before any step 2–3 run; mean JCT vs. the chip's LRU):
 1. v5e: TTL 0 keeps more than half of the cost rule's gain over LRU. L4: less than half.
-2. Best fixed TTL: ≤ 0.5 s on the v5e, ≥ 1 s on the L4.
-3. Pin only is closer to LRU than TTL 0 is, on the v5e.
-4. cost + pressure has fewer preemptions than cost at 16 agents and never loses to cost by more
-   than step 1's noise. Its gain is larger at 24 agents than at 8, and larger in A than in B on the
-   v5e (B already pins little).
-5. cost + release has the fewest preemptions of all Continuum variants at 16 and 24 agents, and
-   matches or beats cost + pressure on mean JCT.
+2. v5e: TTL 0.5 s does at least as well as the 2 s TTL.
+3. v5e: pin only is closer to LRU than TTL 0 is.
+4. v5e: cost + pressure has fewer preemptions than cost and never loses to it by more than step 1's
+   noise.
+5. v5e: cost + release has the fewest preemptions of the Continuum variants, and matches or beats
+   cost + pressure on mean JCT.
