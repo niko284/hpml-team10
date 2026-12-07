@@ -146,6 +146,13 @@ async def scrape(http, base_url):
     return out
 
 
+async def kv_usage(http, base_url):
+    """Fraction of KV blocks in use (pinned caches count; freed-but-cached blocks don't)."""
+    text = await (await http.get(f"{base_url}/metrics")).text()
+    m = re.search(r"^vllm:(?:kv|gpu)_cache_usage_perc{[^}]*} ([0-9.e+-]+)$", text, re.M)
+    return float(m.group(1)) if m else None
+
+
 async def complete(http, args, prompt_ids, max_tokens, job_id, is_last, tool):
     body = {
         "model": args.model, "prompt": prompt_ids, "max_tokens": max_tokens,
@@ -153,21 +160,30 @@ async def complete(http, args, prompt_ids, max_tokens, job_id, is_last, tool):
         "stream": True, "stream_options": {"include_usage": True},
         "job_id": job_id, "is_last_step": is_last, "this_func_call": tool,
     }
-    t0 = time.time()
-    ttft, usage = None, None
-    async with http.post(f"{args.base_url}/v1/completions", json=body) as r:
-        if r.status != 200:
-            raise RuntimeError(f"HTTP {r.status}: {(await r.text())[:300]}")
-        async for raw in r.content:
-            line = raw.decode().strip()
-            if not line.startswith("data: ") or line == "data: [DONE]":
-                continue
-            chunk = json.loads(line[6:])
-            if ttft is None and chunk.get("choices") and chunk["choices"][0].get("text"):
-                ttft = time.time() - t0
-            if chunk.get("usage"):
-                usage = chunk["usage"]
-    return t0, ttft, time.time(), usage
+    for attempt in range(2):
+        t0 = time.time()
+        ttft, usage, started = None, None, False
+        try:
+            async with http.post(f"{args.base_url}/v1/completions", json=body) as r:
+                started = True
+                if r.status != 200:
+                    raise RuntimeError(f"HTTP {r.status}: {(await r.text())[:300]}")
+                async for raw in r.content:
+                    line = raw.decode().strip()
+                    if not line.startswith("data: ") or line == "data: [DONE]":
+                        continue
+                    chunk = json.loads(line[6:])
+                    if ttft is None and chunk.get("choices") and chunk["choices"][0].get("text"):
+                        ttft = time.time() - t0
+                    if chunk.get("usage"):
+                        usage = chunk["usage"]
+            return t0, ttft, time.time(), usage
+        except aiohttp.ServerDisconnectedError:
+            # A pooled keep-alive connection the server had just closed: the request never reached
+            # vLLM (no response at all), so sending it again is safe. Seen once at the end of
+            # v5e_cost_trace c16 (both policies, same turn).
+            if started or attempt:
+                raise
 
 
 async def run_session(http, args, s, req_log, sess_log):
@@ -285,6 +301,11 @@ async def main_async(args):
         wall = time.time() - t0
         after = await scrape(http, args.base_url)
         req_log.close(); sess_log.close()
+        # Memory check: every agent is done, so once the longest TTL has run out no cache should
+        # still be held. kv_usage_end is right after the last turn; kv_usage_settled after the wait.
+        kv_end = await kv_usage(http, args.base_url)
+        await asyncio.sleep(args.settle)
+        kv_settled = await kv_usage(http, args.base_url)
 
     delta = {k: (after[k] - before[k]) if None not in (after[k], before[k]) else None for k in COUNTERS}
     reqs = [json.loads(l) for l in open(os.path.join(args.out, "requests.jsonl"))]
@@ -300,8 +321,10 @@ async def main_async(args):
         "wall_time": wall, "sessions": len(results),
         "requests_ok": len(ok), "requests_failed": len(reqs) - len(ok),
         "jct_mean": statistics.mean(jcts), "jct_p50": pct(jcts, .5), "jct_p90": pct(jcts, .9),
+        "jct_p99": pct(jcts, .99),
         "service_mean": statistics.mean(svc), "service_p90": pct(svc, .9),
         "ttft_mean": statistics.mean(r["ttft"] for r in ok if r["ttft"] is not None),
+        "ttft_p50": pct([r["ttft"] for r in ok if r["ttft"] is not None], .5),
         "ttft_p90": pct([r["ttft"] for r in ok if r["ttft"] is not None], .9),
         "prompt_tokens": ptok, "cached_tokens": ctok,
         "cache_hit_rate": ctok / ptok if ptok else None,
@@ -312,6 +335,7 @@ async def main_async(args):
         # prefill computed vs. what a never-evicting cache would compute
         "prefill_amplification": (ptok - ctok) / (ptok - ideal) if ptok > ideal else None,
         "server_counters_delta": delta,
+        "kv_usage_end": kv_end, "kv_usage_settled": kv_settled, "settle_s": args.settle,
     }
     json.dump(summary, open(os.path.join(args.out, "summary.json"), "w"), indent=2)
     keys = ("wall_time", "jct_mean", "jct_p90", "service_mean", "ttft_mean", "ttft_p90",
@@ -343,6 +367,9 @@ def main():
                     help="server KV block size for the oracle (default: read from /metrics)")
     ap.add_argument("--tag", default=None, help="suffix for job_ids; defaults to out dir name")
     ap.add_argument("--no-warmup", dest="warmup", action="store_false")
+    ap.add_argument("--settle", type=float, default=10.0,
+                    help="seconds to wait after the last turn before reading KV usage again "
+                         "(longer than any TTL in the run)")
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
     args.tag = args.tag or os.path.basename(os.path.normpath(args.out))
