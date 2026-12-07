@@ -10,7 +10,8 @@ Per run under RESULTS_DIR/runs/<sweep>/<run>/:
   3. Memory comes back: pins still open when the job's timeline ends, and KV usage read from /metrics
      after the last turn plus a settle wait (summary kv_usage_settled; runs made with replay.py before
      it recorded this leave it blank; the server log can't tell, it stops logging stats when idle).
-  4. Mid-run compiles: compile messages logged after engine init (one can swamp a 2-point difference).
+  4. Mid-run compiles: compile messages logged after engine init (one can swamp a 2-point difference),
+     and the resolved async-scheduling mode (logged by fork 387fe096+; blank before).
 Prints one markdown table; runs without a timeline or log get blanks.
 """
 import glob
@@ -22,6 +23,7 @@ import sys
 
 ROOT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(__file__), "..", "results")
 COMPILE_RE = re.compile(r"Compilation of|Compiling |compiling ", re.I)
+ASYNC_RE = re.compile(r"Scheduler: policy=\S+ async_scheduling=(\w+)")
 
 
 def pct(xs, q):
@@ -65,14 +67,17 @@ def timeline(path):
 def server_log(path):
     if not os.path.exists(path):
         return None
-    compiles, after_init = 0, False
+    compiles, after_init, async_sched = 0, False, None
     for line in open(path, errors="replace"):
+        m = ASYNC_RE.search(line)
+        if m:
+            async_sched = m.group(1)
         if "init engine" in line:
             after_init = True
             continue
         if after_init and COMPILE_RE.search(line):
             compiles += 1
-    return dict(compiles=compiles)
+    return dict(compiles=compiles, async_sched=async_sched)
 
 
 def fmt(x, f="{:.2f}"):
@@ -99,12 +104,14 @@ for d in sorted(glob.glob(os.path.join(ROOT, "runs", "*", "*"))):
                 str(tl["open_at_end"])]
     else:
         row += [""] * 9
-    row += [fmt(s.get("kv_usage_settled"), "{:.1%}"), "" if not lg else str(lg["compiles"])]
+    row += [fmt(s.get("kv_usage_settled"), "{:.1%}"), "" if not lg else str(lg["compiles"]),
+            (lg or {}).get("async_sched") or ""]
     rows.append(row)
 
 head = ["run", "JCT mean (s)", "hit rate", "preempt.", "pins", "no-pins", "decisions by ttl_source",
         "TTL p50", "TTL p90", "TTL max", "returned/expired", "mean hold (s)", "open pins at end",
-        "KV usage after settle", "compiles after init"]
+        "KV usage after settle", "compiles after init",
+        "async sched."]
 print("| " + " | ".join(head) + " |")
 print("|" + "---|" * len(head))
 for r in rows:
