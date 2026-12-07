@@ -10,7 +10,8 @@ Sweep names map to steps:
   <dev>_noise_r<k>              step1 (B, run k)
   <dev>_final_r<k>_<A|B>        step2-3 (run k)
 The summary (markdown, stdout) pairs each run with LRU from the same sweep and repetition:
-delta = (policy - LRU) / LRU in % of mean JCT (experiment 2's recorded-gap runs use experiment 1's LRU), shown as mean and min..max over repetitions.
+delta = (policy - LRU) / LRU in % of mean JCT (experiment 2's recorded-gap runs use experiment 1's LRU; step 2-3 sweeps without an LRU use the
+noise run's LRU with the same repetition number), shown as mean and min..max over repetitions.
 """
 import csv
 import glob
@@ -80,11 +81,16 @@ def summary(rows):
     # Experiment 2's recorded-gap runs reused experiment 1's LRU (same chip, agents, gaps).
     lru_exp1 = {(r["chip"], r["agents"]): r for r in rows
                 if r["policy"] == "LRU" and r["step"] == "exp1"}
+    # The trimmed v5e plan reuses the noise runs' LRU (same cell; same repetition number).
+    lru_noise = {(r["chip"], r["gaps"], r["agents"], r["run"]): r for r in rows
+                 if r["policy"] == "LRU" and r["step"] == "step1"}
     cells = {}
     for r in rows:
         base = lru.get((r["folder"].split("/")[0], r["agents"]))
         if base is None and r["step"] == "exp2" and r["gaps"] == "A":
             base = lru_exp1.get((r["chip"], r["agents"]))
+        if base is None and r["step"] == "step2-3":
+            base = lru_noise.get((r["chip"], r["gaps"], r["agents"], r["run"]))
         delta = 100 * (r["jct_mean"] - base["jct_mean"]) / base["jct_mean"] if base else None
         key = (r["step"] if r["step"] != "step1" else "step2-3", r["chip"], r["gaps"], r["agents"],
                r["policy"])

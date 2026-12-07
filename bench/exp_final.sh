@@ -4,10 +4,12 @@
 # Repetitions are the outer loop, so every finished repetition is a complete set; `save` after each
 # cell. Sweeps: <device>_final_r<k>_<A|B>/<policy>_c<N>  (A = recorded gaps, B = TraceLab gaps).
 #
-# PLAN: cells "<regime>:<agents>:<policies>" separated by ";". Defaults per device:
-#   v5e  step 2 at B16 (all ablations) and B8 (starred rows), step 3 at A/B x 8/16/24
-#   l4   step 2 only
-# REPS (default 3), FIRST_REP (default 1) to resume after a stopped VM.
+# PLAN: cells "<regime>:<agents>:<policies>" separated by ";". Defaults (the trimmed plan, ~3 h each):
+#   v5e  B16: TTL 0, pin only, TTL 0.5 s, cost + pressure, cost + release; 3 reps. LRU, 2 s and
+#        cost at B16 come from bench/exp_noise.sh (same cell, 3 reps).
+#   l4   B16: LRU, TTL 0, cost; 2 reps.
+# FULL=1 selects the handoff's full grid instead (~22 h on v5e, ~17 h on L4).
+# REPS (default per device), FIRST_REP (default 1) to resume after a stopped VM.
 set -uo pipefail
 bench="$(cd "$(dirname "$0")" && pwd)"
 source /etc/team10.env
@@ -20,12 +22,20 @@ esac
 step2_16="baseline continuum-ttl0 continuum continuum-cost continuum-pinonly continuum-ttl0.25 continuum-ttl0.5 continuum-ttl1 continuum-ttl4"
 step2_8="baseline continuum-ttl0 continuum continuum-cost"
 step3="baseline continuum continuum-cost continuum-cost-pressure continuum-cost-release"
-case $dev in
-  v5e) default_plan="B:16:$step2_16 continuum-cost-pressure continuum-cost-release;B:8:$step2_8 continuum-cost-pressure continuum-cost-release;B:24:$step3;A:16:$step3;A:8:$step3;A:24:$step3" ;;
-  *) default_plan="B:16:$step2_16;B:8:$step2_8" ;;
-esac
+if [[ ${FULL:-0} == 1 ]]; then
+  case $dev in
+    v5e) default_plan="B:16:$step2_16 continuum-cost-pressure continuum-cost-release;B:8:$step2_8 continuum-cost-pressure continuum-cost-release;B:24:$step3;A:16:$step3;A:8:$step3;A:24:$step3" ;;
+    *) default_plan="B:16:$step2_16;B:8:$step2_8" ;;
+  esac
+  default_reps=3
+else
+  case $dev in
+    v5e) default_plan="B:16:continuum-ttl0 continuum-pinonly continuum-ttl0.5 continuum-cost-pressure continuum-cost-release"; default_reps=3 ;;
+    *) default_plan="B:16:baseline continuum-ttl0 continuum-cost"; default_reps=2 ;;
+  esac
+fi
 PLAN="${PLAN:-$default_plan}"
-REPS="${REPS:-3}"
+REPS="${REPS:-$default_reps}"
 FIRST_REP="${FIRST_REP:-1}"
 
 export SERVE_ARGS="--max-model-len 16384 --block-size 32 --num-gpu-blocks-override 1591"

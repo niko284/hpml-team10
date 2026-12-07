@@ -8,7 +8,8 @@ source common.sh
 not_on_vm
 
 profile "${1:?usage: up.sh <v5e|v6e|l4|a100> [max-run-duration, default 4h]}"
-name="$(owner)-$1"
+# VM_SUFFIX=x gives a second VM of the same profile its own name (<owner>-<profile>-x).
+name="$(owner)-$1${VM_SUFFIX:+-$VM_SUFFIX}"
 duration="${2:-4h}"
 
 src=$(ship_all) || { echo "could not ship the code to GCS; nothing was created" >&2; exit 1; }
