@@ -82,6 +82,12 @@ compiles after engine init in any run. One request lost to a client keep-alive r
 cell (LRU, static 2 s, cost) repeated 3× with identical settings, repetitions interleaved. The spread
 of each policy's Δ JCT vs. LRU sets what counts as a real difference in steps 2–3.
 
+**Result:** experiment 2's v5e numbers reproduce. Δ JCT vs. LRU over the 3 repetitions: 2 s TTL
+−10.8% (−10.9..−10.7), cost −15.1% (−15.5..−14.9); LRU itself is identical to 0.1 s. So
+differences above ~1 point are real. This is engine noise only: every repetition replays the same
+gap sample (seed 0), so it says nothing about variation across gap draws. Pins return their memory
+(KV usage 0% after the run settles, no pins open at the end), and no run failed a request.
+
 ## Steps 2–3: pinning vs. scheduling, and memory pressure (`bench/exp_final.sh`)
 
 Fork commit 3df08b70 or later (`queue`, `pin_release`, `hold_cost` in CONTINUUM_PORT.md); defaults
@@ -126,3 +132,56 @@ Caveats fixed in advance:
    noise.
 5. v5e: cost + release has the fewest preemptions of the Continuum variants, and matches or beats
    cost + pressure on mean JCT.
+
+**Results** (sweeps above; `python plots/runs_table.py results`; one row per run in
+`results/runs_table.csv`). 16 agents, TraceLab gaps. Δ vs. the chip's LRU, mean (min..max) over
+repetitions. "Server time" = JCT minus the agent's own tool time (62.4 s per session in every run,
+36% of the v5e's LRU JCT and 13% of the L4's), i.e. the part a serving policy can change.
+
+| Policy | v5e Δ JCT | v5e Δ server time | v5e preempt. | v5e hit rate | L4 Δ JCT | L4 Δ server time |
+|---|---|---|---|---|---|---|
+| LRU | 173.6 s | 111.2 s | 4 | 64.5% | 478.1 s | 415.7 s |
+| TTL 0 | −7.3% (−7.3..−7.3) | −11.4% | 10 | 74.1% | −10.5% (−10.8..−10.2) | −12.1% |
+| pin only | **+6.5%** (+6.5..+6.5) | +10.3% | 8 | 73.7% | – | – |
+| TTL 0.5 s | −10.4% (−10.8..−10.1) | −16.2% | 14.3 | 78.3% | – | – |
+| 2 s | −10.8% (−10.9..−10.7) | −16.8% | 10 | 78.2% | −16% (exp. 2, 1 run) | – |
+| cost | −15.1% (−15.5..−14.9) | −23.6% | 18.7 | 82.7% | −22.1% (−22.9..−21.2) | −25.4% |
+| cost + pressure | −13.4% (−13.5..−13.0) | −20.9% | 6.3 | 80.9% | – | – |
+| cost + release | −14.3% (−14.4..−14.2) | −22.4% | 12.7 | 82.4% | – | – |
+
+**Predictions checked:**
+1. ✗ on the v5e, ✓ on the L4, but the contrast I predicted isn't there: TTL 0 keeps 48% of the cost
+   rule's gain on the v5e and 47% on the L4. Scheduling and pinning contribute about equally on both
+   chips; the chips differ in how large the total gain is, not in its split.
+2. ≈ Within noise (−10.4% vs. −10.8%). Both pin almost the same turns (121 vs. 123).
+3. ✓ in the letter (6.5 points from LRU vs. 7.3), ✗ in spirit: pin only is *worse* than LRU. See below.
+4. ✗ Preemptions drop by two thirds (18.7 → 6.3), but JCT is 1.7 points worse than cost, above the
+   noise. The pressure term trades away some pins (391 vs. 449) that were paying off.
+5. ✗ on preemptions (cost + pressure has fewer), ✓ on JCT (−14.3% vs. −13.4%). Neither variant
+   beats the plain cost rule at this load.
+
+**Why pin only loses to LRU.** Continuum keeps an expired pin while the job's next turn is
+waiting (`unpin_requests_regular`). The paper's queue serves pinned jobs first, so that wait is
+short (0.08 s mean with the 2 s rule). With stock FCFS the returning turn queues behind everyone
+else (5.9 s mean), and its pin stays held throughout: pins last 6.5 s on average (p90 16 s, max
+33 s) against a 2 s TTL, and pinned blocks take 28% of the KV cache on average instead of 9%. The
+returning turns do get their cache hits (recompute falls about as much as with TTL 0: 1.66M vs.
+2.25M prompt tokens for LRU), but the smaller free pool makes every request wait longer (queue
+wait 6.1 s vs. 3.9 s for LRU, TTFT p90 17.8 s vs. 10.7 s). So this cell does not isolate "pins
+without scheduling". It shows that Continuum's pin rule depends on its queue order; without it,
+the TTL is not enforced. (Script: per-request queue wait and pin→unpin times from
+`scheduler_timestamps`, run r1; the three repetitions are identical to 0.1 s.)
+
+**Takeaways:**
+- The cost rule's gain comes from *which* turns it pins, not from how long. It pins 449 turns for
+  ~0.25 s each; the static rules pin ~122 turns for 0.5 or 2 s and perform the same as each other.
+- Scheduling alone (TTL 0) gives about half of the full gain on both chips. Pins only help once the
+  queue serves pinned jobs first.
+- Of the JCT a serving policy can affect, the cost rule removes 24% on the v5e and 25% on the L4;
+  the gap between the chips is mostly in whole-JCT terms, because tool time is a larger share of
+  the faster chip's JCT.
+- Neither memory-pressure variant improves on the plain cost rule at 16 agents. Both cut
+  preemptions, which is a real effect but not one that shows up in mean JCT here.
+
+**Limitations:** one load point (16 agents) and one gap regime; one gap sample (seed 0); 2 reps on
+the L4, and the L4's 2 s TTL comes from a single experiment-2 run; pressure pivot not tuned.
