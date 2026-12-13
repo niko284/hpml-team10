@@ -231,6 +231,8 @@ def main():
     for run in runs:
         run["steps_rows"] = step_rows(run)
         run["req_rows"] = request_rows(run)
+        if not run["req_rows"] or len(run["req_rows"]) != len(run["reqs"]):
+            raise ValueError("incomplete client to engine join for " + run["name"])
         print(f"{run['name']}: {len(run['steps'])} steps, {len(run['req_rows'])} joined requests")
 
     model = fit(runs)

@@ -1,5 +1,6 @@
 """Run a disjoint subset of the original CPU sweep with the unified scheduler."""
 import argparse
+import hashlib
 import json
 import os
 import subprocess
@@ -7,6 +8,16 @@ import sys
 from pathlib import Path
 
 BENCH = Path(__file__).resolve().parents[2]
+
+
+def signature(key, cmd):
+    digest = hashlib.sha256(json.dumps([key, cmd]).encode())
+    for flag in ("--timing-model", "--cost-table"):
+        if flag in cmd:
+            digest.update(Path(cmd[cmd.index(flag) + 1]).read_bytes())
+    for script in ("simulate.py", "timing.py", "engine.py", "../policies.py", "../replay.py"):
+        digest.update((Path(__file__).parent / script).read_bytes())
+    return digest.hexdigest()
 
 
 def commands(opts):
@@ -52,6 +63,7 @@ def main():
     p.add_argument("--worker", type=int, default=0)
     p.add_argument("--shards", type=int, default=1)
     p.add_argument("--execute", action="store_true")
+    p.add_argument("--resume", action="store_true", help="skip matching validated outputs")
     opts = p.parse_args()
     if not 0 <= opts.worker < opts.shards:
         p.error("invalid worker")
@@ -61,7 +73,14 @@ def main():
     print(f"{opts.profile} worker {opts.worker} has {len(jobs)} jobs", flush=True)
     if not opts.execute:
         return
-    for _, _, out, cmd in jobs:
+    remaining = []
+    for key, run, out, cmd in jobs:
+        marker = out / "validated_input.txt"
+        stamp = out / "configuration.sha256"
+        if (opts.resume and marker.is_file() and marker.read_text().strip() == key
+                and stamp.read_text().strip() == signature(key, cmd)
+                and (out / "summary.json").is_file()):
+            continue
         if out.exists():
             raise FileExistsError(out)
         for option in ("--timing-model", "--cost-table", "--trace"):
@@ -69,7 +88,8 @@ def main():
                 path = Path(cmd[cmd.index(option) + 1])
                 if not path.is_file():
                     raise FileNotFoundError(path)
-    for key, run, out, cmd in jobs:
+        remaining.append((key, run, out, cmd))
+    for key, run, out, cmd in remaining:
         out.mkdir(parents=True)
         subprocess.run(cmd, check=True, cwd=BENCH, env=dict(os.environ, CUDA_VISIBLE_DEVICES=""))
         result = json.loads((out / "summary.json").read_bytes())
@@ -77,6 +97,7 @@ def main():
                 or result["requests_ok"] != run["requests"]
                 or result["manifest"]["trace"]["sha256_content"] != run["trace_sha256"]):
             raise ValueError(f"workload mismatch for {key}")
+        (out / "configuration.sha256").write_text(signature(key, cmd) + "\n")
         (out / "validated_input.txt").write_text(key + "\n")
 
 
