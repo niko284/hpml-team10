@@ -1,0 +1,38 @@
+{
+  "suite": "matched_calib",
+  "target": "l4",
+  "tag": "fit_s32",
+  "settings": {
+    "args": {
+      "source": "swebench",
+      "num_sessions": 24,
+      "min_turns": 5,
+      "max_context": 16384,
+      "max_output": 128,
+      "concurrency": 16,
+      "session_rate": null,
+      "gap_model": "data/gap_models/tracelab_claude_v0.0.1.json",
+      "gap_seed": 0,
+      "gap_cap": 60.0,
+      "time_scale": 0.05,
+      "seed": 32,
+      "block_size": 32,
+      "tag": "fit_s32",
+      "warmup": true,
+      "settle": 10.0
+    },
+    "requests": 248,
+    "sessions": 24,
+    "trace_sha256": "facf97c7bc718cb4551af537507cca2d128069df8fe24f8116998f6068caf516",
+    "device": "nvidia-l4",
+    "serve_args": [
+      "--max-model-len",
+      "16384",
+      "--block-size",
+      "32",
+      "--num-gpu-blocks-override",
+      "1591"
+    ]
+  },
+  "summary_sha256": "4a53bf33d3d7ca3cfd04e1c90df25d2ff14896ea89edcbc5ea197fef002f4447"
+}
