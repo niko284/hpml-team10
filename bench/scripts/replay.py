@@ -128,13 +128,17 @@ def client_manifest(args):
     }
 
 
-async def server_block_size(http, base_url):
-    """KV block size from vLLM's cache_config_info metric (TPU picks its own page size)."""
+async def kv_capacity(http, base_url):
+    """Server KV-cache capacity in tokens (num_gpu_blocks x block_size), from /metrics."""
     text = await (await http.get(f"{base_url}/metrics")).text()
-    m = re.search(r'^vllm:cache_config_info{[^}]*\bblock_size="(\d+)"', text, re.M)
+    m = re.search(r"^vllm:cache_config_info{([^}]*)}", text, re.M)
     if not m:
-        raise SystemExit("could not read block_size from /metrics; pass --block-size")
-    return int(m.group(1))
+        return None, None
+    lab = dict(re.findall(r'(\w+)="([^"]*)"', m.group(1)))
+    try:
+        return int(lab["num_gpu_blocks"]) * int(lab["block_size"]), int(lab["block_size"])
+    except (KeyError, ValueError):
+        return None, None
 
 
 async def scrape(http, base_url):
@@ -255,10 +259,115 @@ def pct(xs, q):
     return xs[min(len(xs) - 1, int(q * len(xs)))] if xs else None
 
 
+def kv_demand(reqs, t0, t1):
+    """Time profile of the KV demand of all live sessions: from the send of turn i
+    until the send of turn i+1 (or the end of the last turn), a session needs
+    prompt_i + output_i tokens, whether it is running or paused in a tool call.
+    Returns (time-weighted mean, p50, p90, max) over [t0, t1]."""
+    by_job = {}
+    for r in reqs:
+        by_job.setdefault(r["job_id"], []).append(r)
+    ev = []
+    for rs in by_job.values():
+        rs.sort(key=lambda r: r["turn"])
+        for i, r in enumerate(rs):
+            end = rs[i + 1]["send"] if i + 1 < len(rs) else r["send"] + r["e2e"]
+            need = r["prompt_tokens"] + r["output_tokens"]
+            ev += [(r["send"], need), (end, -need)]
+    ev.sort()
+    level, last, segs = 0, t0, []
+    for t, d in ev:
+        if t > last:
+            segs.append((t - last, level))
+            last = t
+        level += d
+    if t1 > last:
+        segs.append((t1 - last, level))
+    total = sum(w for w, _ in segs)
+    if not total:
+        return None, None, None, None
+
+    def wq(q):  # time-weighted quantile
+        acc = 0
+        for w, v in sorted(segs, key=lambda x: x[1]):
+            acc += w
+            if acc >= q * total:
+                return v
+    return sum(w * v for w, v in segs) / total, wq(.5), wq(.9), max(v for _, v in segs)
+
+
+def build_summary(args, manifest, results, reqs, t0, wall, capacity, delta):
+    """summary.json contents from the per-session results and per-request records
+    (shared with the simulator, scripts/sim/simulate.py)."""
+    ok = [r for r in reqs if "error" not in r]
+    jcts = [r["jct"] for r in results]
+    svc = [r["service_time"] for r in results]
+    ptok = sum(r["prompt_tokens"] for r in ok)
+    ctok = sum(r["cached_tokens"] for r in ok)
+    ideal = sum(r["ideal_cached_tokens"] for r in ok)
+    d_mean, d_p50, d_p90, d_max = kv_demand(ok, t0, t0 + wall)
+    summary = {
+        "args": {k: v for k, v in vars(args).items() if k != "oracle"},
+        "manifest": manifest,
+        "wall_time": wall, "sessions": len(results),
+        "requests_ok": len(ok), "requests_failed": len(reqs) - len(ok),
+        "jct_mean": statistics.mean(jcts), "jct_p50": pct(jcts, .5), "jct_p90": pct(jcts, .9),
+        "jct_p99": pct(jcts, .99),
+        "service_mean": statistics.mean(svc), "service_p90": pct(svc, .9),
+        "ttft_mean": statistics.mean(r["ttft"] for r in ok if r["ttft"] is not None) if any(r["ttft"] is not None for r in ok) else None,
+        "ttft_p50": pct([r["ttft"] for r in ok if r["ttft"] is not None], .5),
+        "ttft_p90": pct([r["ttft"] for r in ok if r["ttft"] is not None], .9),
+        "prompt_tokens": ptok, "cached_tokens": ctok,
+        "cache_hit_rate": ctok / ptok if ptok else None,
+        "ideal_cache_hit_rate": ideal / ptok if ptok else None,
+        # cached tokens vs. a never-evicting cache (1.0 = no reuse lost to eviction)
+        "reuse_efficiency": ctok / ideal if ideal else None,
+        "prefill_tokens_computed": ptok - ctok,
+        # prefill computed vs. what a never-evicting cache would compute
+        "prefill_amplification": (ptok - ctok) / (ptok - ideal) if ptok > ideal else None,
+        "server_counters_delta": delta,
+        # memory pressure = KV demand of live sessions (running or paused) / server KV capacity
+        "kv_capacity_tokens": capacity,
+        "kv_demand_mean": d_mean, "kv_demand_p50": d_p50, "kv_demand_p90": d_p90, "kv_demand_max": d_max,
+        "pressure_mean": d_mean / capacity if capacity and d_mean is not None else None,
+        "pressure_p90": d_p90 / capacity if capacity and d_p90 is not None else None,
+    }
+    return summary
+
+
+def workload_args(ap):
+    """Workload options, shared with the simulator (scripts/sim/simulate.py)."""
+    ap.add_argument("--trace", default="data/processed/qwen3/sessions.jsonl.gz")
+    ap.add_argument("--base-url", default="http://localhost:8000")
+    ap.add_argument("--model", default="Qwen/Qwen3-4B")
+    ap.add_argument("--source", default="swebench", choices=["swebench", "gaia", "wildclaw", "codex", "all"],
+                    help="codex needs --trace data/processed/qwen3/codex.jsonl.gz (prepare_codex.py)")
+    ap.add_argument("--num-sessions", type=int, default=20)
+    ap.add_argument("--min-turns", type=int, default=5)
+    ap.add_argument("--max-context", type=int, default=16384,
+                    help="end a session before the first turn with prompt+output > this")
+    ap.add_argument("--max-output", type=int, default=None, help="cap per-turn output tokens")
+    ap.add_argument("--concurrency", type=int, default=4, help="active sessions (closed loop)")
+    ap.add_argument("--session-rate", type=float, default=None, help="Poisson sessions/s (open loop)")
+    ap.add_argument("--gap-model", default="trace",
+                    help="'trace' = recorded pre_gap, or a gap-model JSON from build_gap_model.py")
+    ap.add_argument("--gap-seed", type=int, default=0, help="seed for resampled gaps")
+    ap.add_argument("--gap-cap", type=float, default=None, help="cap resampled gaps (s)")
+    ap.add_argument("--time-scale", type=float, default=1.0, help="multiply every pre_gap")
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--block-size", type=int, default=16, help="server KV block size (oracle)")
+    ap.add_argument("--tag", default=None, help="suffix for job_ids; defaults to out dir name")
+    ap.add_argument("--no-warmup", dest="warmup", action="store_false")
+    ap.add_argument("--out", required=True)
+    return ap
+
+
 async def main_async(args):
     sessions = load_sessions(args.trace, args.source, args.max_context, args.max_output, args.min_turns)
     random.Random(args.seed).shuffle(sessions)
     sessions = sessions[: args.num_sessions]
+    if not sessions:
+        raise ValueError("no matching sessions")
     if args.gap_model != "trace":
         resample_gaps(sessions, json.load(open(args.gap_model)), args.gap_seed, args.gap_cap)
     gaps = [t["pre_gap"] * args.time_scale for s in sessions for t in s["turns"][1:]]
@@ -270,8 +379,10 @@ async def main_async(args):
 
     timeout = aiohttp.ClientTimeout(total=None, sock_read=1800)
     async with aiohttp.ClientSession(timeout=timeout) as http:
-        if args.block_size is None:
-            args.block_size = await server_block_size(http, args.base_url)
+        capacity, actual_block = await kv_capacity(http, args.base_url)
+        if not capacity or not actual_block or args.block_size not in (None, actual_block):
+            raise RuntimeError(f"unverified cache geometry: {capacity=} {actual_block=} requested={args.block_size}")
+        args.block_size = actual_block
         args.oracle = InfiniteCacheOracle(args.block_size)
         manifest["server_block_size"] = args.block_size
         if args.warmup:
@@ -311,70 +422,23 @@ async def main_async(args):
 
     delta = {k: (after[k] - before[k]) if None not in (after[k], before[k]) else None for k in COUNTERS}
     reqs = [json.loads(l) for l in open(os.path.join(args.out, "requests.jsonl"))]
-    ok = [r for r in reqs if "error" not in r]
-    jcts = [r["jct"] for r in results]
-    svc = [r["service_time"] for r in results]
-    ptok = sum(r["prompt_tokens"] for r in ok)
-    ctok = sum(r["cached_tokens"] for r in ok)
-    ideal = sum(r["ideal_cached_tokens"] for r in ok)
-    summary = {
-        "args": {k: v for k, v in vars(args).items() if k != "oracle"},
-        "manifest": manifest,
-        "wall_time": wall, "sessions": len(results),
-        "requests_ok": len(ok), "requests_failed": len(reqs) - len(ok),
-        "jct_mean": statistics.mean(jcts), "jct_p50": pct(jcts, .5), "jct_p90": pct(jcts, .9),
-        "jct_p99": pct(jcts, .99),
-        "service_mean": statistics.mean(svc), "service_p90": pct(svc, .9),
-        "ttft_mean": statistics.mean(r["ttft"] for r in ok if r["ttft"] is not None),
-        "ttft_p50": pct([r["ttft"] for r in ok if r["ttft"] is not None], .5),
-        "ttft_p90": pct([r["ttft"] for r in ok if r["ttft"] is not None], .9),
-        "prompt_tokens": ptok, "cached_tokens": ctok,
-        "cache_hit_rate": ctok / ptok if ptok else None,
-        "ideal_cache_hit_rate": ideal / ptok if ptok else None,
-        # cached tokens vs. a never-evicting cache (1.0 = no reuse lost to eviction)
-        "reuse_efficiency": ctok / ideal if ideal else None,
-        "prefill_tokens_computed": ptok - ctok,
-        # prefill computed vs. what a never-evicting cache would compute
-        "prefill_amplification": (ptok - ctok) / (ptok - ideal) if ptok > ideal else None,
-        "server_counters_delta": delta,
-        "kv_usage_end": kv_end, "kv_usage_settled": kv_settled, "settle_s": args.settle,
-    }
+    summary = build_summary(args, manifest, results, reqs, t0, wall, capacity, delta)
+    summary.update(kv_usage_end=kv_end, kv_usage_settled=kv_settled, settle_s=args.settle)
     json.dump(summary, open(os.path.join(args.out, "summary.json"), "w"), indent=2)
     keys = ("wall_time", "jct_mean", "jct_p90", "service_mean", "ttft_mean", "ttft_p90",
             "cache_hit_rate", "ideal_cache_hit_rate", "reuse_efficiency", "prefill_amplification", "requests_failed")
     print(json.dumps({k: summary[k] for k in keys}, indent=2))
     print("server:", delta)
-    if summary["requests_failed"] or len(ok) != sum(len(s["turns"]) for s in sessions):
+    if summary["requests_failed"] or summary["requests_ok"] != sum(len(s["turns"]) for s in sessions):
         raise SystemExit("incomplete replay, see requests.jsonl")
 
 
 def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--trace", default="data/processed/qwen3/sessions.jsonl.gz")
-    ap.add_argument("--base-url", default="http://localhost:8000")
-    ap.add_argument("--model", default="Qwen3-4B", help="served model name (infra/serve.sh: model dir)")
-    ap.add_argument("--source", default="swebench", choices=["swebench", "gaia", "wildclaw", "codex", "all"])
-    ap.add_argument("--num-sessions", type=int, default=20)
-    ap.add_argument("--min-turns", type=int, default=5)
-    ap.add_argument("--max-context", type=int, default=16384,
-                    help="end a session before the first turn with prompt+output > this")
-    ap.add_argument("--max-output", type=int, default=None, help="cap per-turn output tokens")
-    ap.add_argument("--concurrency", type=int, default=4, help="active sessions (closed loop)")
-    ap.add_argument("--session-rate", type=float, default=None, help="Poisson sessions/s (open loop)")
-    ap.add_argument("--gap-model", default="trace",
-                    help="'trace' = recorded pre_gap, or a gap-model JSON from build_gap_model.py")
-    ap.add_argument("--gap-seed", type=int, default=0, help="seed for resampled gaps")
-    ap.add_argument("--gap-cap", type=float, default=None, help="cap resampled gaps (s)")
-    ap.add_argument("--time-scale", type=float, default=1.0, help="multiply every pre_gap")
-    ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--block-size", type=int, default=None,
-                    help="server KV block size for the oracle (default: read from /metrics)")
-    ap.add_argument("--tag", default=None, help="suffix for job_ids; defaults to out dir name")
-    ap.add_argument("--no-warmup", dest="warmup", action="store_false")
+    ap = workload_args(argparse.ArgumentParser())
+    ap.set_defaults(model="Qwen3-4B", block_size=None)
     ap.add_argument("--settle", type=float, default=10.0,
                     help="seconds to wait after the last turn before reading KV usage again "
                          "(longer than any TTL in the run)")
-    ap.add_argument("--out", required=True)
     args = ap.parse_args()
     args.tag = args.tag or os.path.basename(os.path.normpath(args.out))
     asyncio.run(main_async(args))

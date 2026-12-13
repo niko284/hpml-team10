@@ -6,6 +6,7 @@
 #   --dev        run the team10 vLLM fork (TPU: mount /data/src forks over the image's editable installs;
 #                GPU: the team10/vllm-gpu image fetch-src built). Without it: the stock image.
 #   --run NAME   record this run in /data/results/runs/NAME (default: <date>-<model>); `save` uploads it
+#   --steps      record synchronous calibration steps on a STEP_LOG_BUILD=1 VM
 #   --bg         return once the server is healthy (or failed) instead of following its log
 #   stop         stop gracefully (SIGINT), so Continuum writes scheduler_timestamps, and keep the log
 # The model is served as <model dir> (e.g. Qwen3-4B) on port $PORT (default 8000), with prefix caching,
@@ -37,11 +38,13 @@ if [[ ${1:-} == stop ]]; then
 fi
 
 dev=false
+steps=false
 bg=false
 run_name=
 while [[ ${1:-} == --* ]]; do
   case $1 in
     --dev) dev=true; shift ;;
+    --steps) steps=true; shift ;;
     --bg) bg=true; shift ;;
     --run) run_name="${2:?--run needs a name}"; shift 2 ;;
     *) echo "unknown option $1" >&2; exit 1 ;;
@@ -80,6 +83,12 @@ stop >/dev/null
 
 run="/data/results/runs/${run_name:-$(date +%Y%m%d-%H%M%S)-$model}"
 mkdir -p "$run"
+if $steps; then
+  $dev && grep -q TEAM10_STEP_LOG /data/src/vllm/vllm/v1/engine/core.py ||
+    { echo "step logging requires a STEP_LOG_BUILD=1 VM and --dev" >&2; exit 1; }
+  device_args+=(-e "TEAM10_STEP_LOG=$run/engine_steps.jsonl")
+  set -- "$@" --no-async-scheduling
+fi
 
 serve_args=(--served-model-name "$model" --port "$PORT"
   --enable-prefix-caching --enable-prompt-tokens-details --generation-config vllm "$@")

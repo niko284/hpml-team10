@@ -82,7 +82,7 @@ def process_session(args):
     for i in range(0, len(conv), 2):
         msgs.append({"role": "user", "content": conv[i]["value"]})
         ids = _tok.apply_chat_template(msgs, tokenize=True, add_generation_prompt=True,
-                                       enable_thinking=False)
+                                       enable_thinking=False, return_dict=False)
         out_len = len(_tok.encode(conv[i + 1]["value"], add_special_tokens=False))
         if len(ids) + out_len > max_prompt:
             break
