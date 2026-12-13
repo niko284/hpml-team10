@@ -158,13 +158,21 @@ def plan(args, capacity):
     return trials, skipped
 
 
+def trial_connector():
+    import aiohttp
+    # The default pool caps decode trials at 100. Use a fresh socket per
+    # request so long mixed trials cannot reuse expired keep-alive sockets.
+    return aiohttp.TCPConnector(limit=max(max(DECODE_N), max(MIX_N) + 1), force_close=True)
+
+
 async def run_bench(args):
     import aiohttp
     import replay
     out = os.path.join(args.run, "replay")
     os.makedirs(out, exist_ok=True)
     timeout = aiohttp.ClientTimeout(total=None, sock_read=1800)
-    async with aiohttp.ClientSession(timeout=timeout, read_bufsize=1 << 23) as http:
+    connector = trial_connector()
+    async with aiohttp.ClientSession(timeout=timeout, connector=connector, read_bufsize=1 << 23) as http:
         capacity, block = await replay.kv_capacity(http, args.base_url)
         if not capacity:
             sys.exit("could not read the KV capacity from /metrics")
