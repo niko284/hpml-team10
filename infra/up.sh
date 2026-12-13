@@ -73,6 +73,8 @@ create_gpu_vm() {
   local extra=()
   if [[ ${SPOT:-0} == 1 ]]; then
     extra+=(--provisioning-model=SPOT --no-restart-on-failure)
+  elif [[ -n ${GPU_FLEX_WAIT:-} ]]; then
+    extra+=(--provisioning-model=FLEX_START --request-valid-for-duration="$GPU_FLEX_WAIT" --no-restart-on-failure)
   fi
   gcloud compute instances create "$name" \
     "${extra[@]}" \

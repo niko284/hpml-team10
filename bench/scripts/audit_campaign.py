@@ -2,6 +2,7 @@
 import argparse
 import json
 import math
+import shutil
 from pathlib import Path
 
 from campaign import DEVICES, select
@@ -54,11 +55,27 @@ def audit(folder, target, source, cfg):
             "project": info["hpml_team10_commit"], "path": str(folder)}
 
 
+def archive(folder, destination):
+    """Copy only small metadata after validation. Write the completion marker last."""
+    files = ["run_info.json", "origin.json", "cache_config_info.txt", "replay/summary.json"]
+    if (folder / "continuum_meta.json").is_file():
+        files.append("continuum_meta.json")
+    for name in [*files, "complete.json"]:
+        src, dst = folder / name, destination / name
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        if dst.exists():
+            if dst.read_bytes().replace(b"\r\n", b"\n") != src.read_bytes().replace(b"\r\n", b"\n"):
+                raise ValueError(f"conflicting archive metadata at {dst}")
+        else:
+            shutil.copyfile(src, dst)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("target", choices=DEVICES)
     parser.add_argument("roots", nargs="+", type=Path, help="one or more campaign directories")
     parser.add_argument("--suite", nargs="+")
+    parser.add_argument("--archive", type=Path, help="copy verified metadata into this directory by campaign name")
     args = parser.parse_args()
     results, pending, errors = [], [], {}
     for _, row, cfg in select(args.target, args.suite, 1)[0]:
@@ -71,7 +88,11 @@ def main():
             errors[source] = "duplicate completion"
         else:
             try:
-                results.append(audit(candidates[0], args.target, source, cfg))
+                folder = candidates[0]
+                result = audit(folder, args.target, source, cfg)
+                if args.archive:
+                    archive(folder, args.archive / folder.parents[2].name / rel)
+                results.append(result)
             except (OSError, KeyError, ValueError, TypeError) as exc:
                 errors[source] = str(exc)
     print(json.dumps(dict(completed=results, pending=pending, errors=errors), indent=2))
