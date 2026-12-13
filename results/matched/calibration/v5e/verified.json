@@ -1,0 +1,31 @@
+{
+  "target": "v5e",
+  "sources": [
+    {
+      "source": "d0f8a39d797ace708dad21a59cdf1a59bbd91db4184ec2f4b9372a41104e8356",
+      "requests": 232,
+      "missing_ttft": 0,
+      "engine": "30b1a9482394dc501de5b3703d1e85074e0d9238",
+      "image": "vllm/vllm-tpu@sha256:86b343daa7245585b18b93aeeb8d1945d796aa0a0136cd546c92fbb569f27ac1",
+      "project": "a355f4b88b545b86efa2bf331f24be38c1b069fa",
+      "path": "mt16c/fit_s1",
+      "steps": 4487,
+      "sha256": "be93bf911504d5a092323f104fe19ba3381177e25c63f752e2b9ada525b4c226"
+    },
+    {
+      "source": "1b9ea201179d1f2939be8aaa9eb4327ec9220f370812ecc45f6c494a8707548a",
+      "requests": 248,
+      "missing_ttft": 0,
+      "engine": "30b1a9482394dc501de5b3703d1e85074e0d9238",
+      "image": "vllm/vllm-tpu@sha256:86b343daa7245585b18b93aeeb8d1945d796aa0a0136cd546c92fbb569f27ac1",
+      "project": "a355f4b88b545b86efa2bf331f24be38c1b069fa",
+      "path": "mt16c/fit_s32",
+      "steps": 4428,
+      "sha256": "7fd1f6b88d76c0c99fdee4f238f99e93e58eac14bc0a1fdbb24a9a859b9af836"
+    }
+  ],
+  "sha256": "b32240d2c4953afc54107e20f276c6e8fa13a061d863280371e800591c2fb725",
+  "timing_sha256": "fce4f59fd10d109231dfa8e8514c67513e3a523ec3116b233a7b17b8ca9da2fc",
+  "prefill_tps": 17627.136149830658,
+  "kappa": 2
+}
