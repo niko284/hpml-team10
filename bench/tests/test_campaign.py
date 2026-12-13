@@ -1,5 +1,7 @@
 """Offline checks for the hardware campaign. Run from the repository root."""
 import argparse
+import asyncio
+import io
 import json
 import sys
 import tempfile
@@ -7,13 +9,14 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-from aiohttp import web
+from aiohttp import ClientSession, web
 from aiohttp.test_utils import TestClient, TestServer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import campaign
 from audit_campaign import audit
 import replay
+import tpu_bucket_bench as bucket
 from sim.validate import check_workload, run_identity
 
 
@@ -100,6 +103,30 @@ class CampaignTests(unittest.TestCase):
 
 
 class ReplayTests(unittest.IsolatedAsyncioTestCase):
+    async def test_largest_bucket_is_concurrent(self):
+        # No server response until the entire batch has arrived.
+        n = max(bucket.DECODE_N)
+        ready = asyncio.Event()
+        jobs = set()
+
+        async def handler(request):
+            body = await request.json()
+            jobs.add(body["job_id"])
+            if len(jobs) == n:
+                ready.set()
+            await ready.wait()
+            usage = dict(prompt_tokens=len(body["prompt"]), completion_tokens=1)
+            return web.Response(text="data: " + json.dumps(dict(usage=usage)) + "\n\n")
+
+        app = web.Application()
+        app.router.add_post("/v1/completions", handler)
+        async with TestServer(app) as server, ClientSession(connector=bucket.trial_connector()) as http:
+            args = SimpleNamespace(seed=1, model="Qwen3-4B", decode_tokens=1,
+                                   base_url=str(server.make_url("/")).rstrip("/"))
+            client = bucket.Client(http, args, io.StringIO())
+            await asyncio.wait_for(client.decode_trial(n, 128, 0), timeout=15)
+            self.assertEqual(client.count, 130)
+
     async def test_streaming_usage(self):
         async def completion(request):
             body = await request.json()
