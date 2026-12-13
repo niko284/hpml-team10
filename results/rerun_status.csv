@@ -1,9 +1,9 @@
 source,suite,execution,original_device,status,device,project,engine,requests,summary,raw,batch_invariant
 69d8527433ec73981b711f67c462fd09b491a578d194b586d92e93dce2eff897,l4_cost_trace,hardware,nvidia-l4,outstanding,,,,,,,
-790f22e7e73aad6d979681f34d245e7f17543b67efbb6c65c221e7239455a6b0,l4_cost_trace,hardware,nvidia-l4,outstanding,,,,,,,
+790f22e7e73aad6d979681f34d245e7f17543b67efbb6c65c221e7239455a6b0,l4_cost_trace,hardware,nvidia-l4,verified,nvidia-l4,affaef71eceeb76c841fb170d6f890cfcffe9cdd,3f1bb0be1df12b821f086cd89e34bddd1382301a,536,results/campaigns/ivaffab/l4/l4_cost_trace/790f22e7e73aad6d/replay/summary.json,gs://hpml-team10/results/runs/ivaffab/l4/l4_cost_trace/790f22e7e73aad6d,True
 97137179720d5d543cf9931fe32b7ac5c783db5df889186003f432dadb8b8667,l4_cost_trace,hardware,nvidia-l4,outstanding,,,,,,,
 9b753d6620912df244165c4b6e4e27e7fd98168e821142827850bd2a332a67f4,l4_cost_trace,hardware,nvidia-l4,outstanding,,,,,,,
-2f2ff1bd3d7cde131f221043d57a85450d32f4fc0b386791c72569cc2a90016b,l4_cost_trace,hardware,nvidia-l4,outstanding,,,,,,,
+2f2ff1bd3d7cde131f221043d57a85450d32f4fc0b386791c72569cc2a90016b,l4_cost_trace,hardware,nvidia-l4,verified,nvidia-l4,affaef71eceeb76c841fb170d6f890cfcffe9cdd,3f1bb0be1df12b821f086cd89e34bddd1382301a,536,results/campaigns/ivaffab/l4/l4_cost_trace/2f2ff1bd3d7cde13/replay/summary.json,gs://hpml-team10/results/runs/ivaffab/l4/l4_cost_trace/2f2ff1bd3d7cde13,True
 b64fba3b76412c79040646a4118596bae4fd8cfdf97ef626794ba17e4b813029,l4_cost_trace,hardware,nvidia-l4,outstanding,,,,,,,
 96386d7ab735f92b847d592319c86e828463d4d99ded0b511922aa7be468b993,l4_cost_tracelab,hardware,nvidia-l4,verified,nvidia-l4,009dbf438bd1fea2f3b50a9bf80c1c8858bddf8d,3f1bb0be1df12b821f086cd89e34bddd1382301a,536,results/campaigns/uni009df/l4/l4_cost_tracelab/96386d7ab735f92b/replay/summary.json,gs://hpml-team10/results/runs/uni009df/l4/l4_cost_tracelab/96386d7ab735f92b,False
 16425be5d785db666f503ad761f4aff9b6b1fc1433b4bb75f9d45778b569f2a9,l4_cost_tracelab,hardware,nvidia-l4,verified,nvidia-l4,009dbf438bd1fea2f3b50a9bf80c1c8858bddf8d,3f1bb0be1df12b821f086cd89e34bddd1382301a,536,results/campaigns/uni009df/l4/l4_cost_tracelab/16425be5d785db66/replay/summary.json,gs://hpml-team10/results/runs/uni009df/l4/l4_cost_tracelab/16425be5d785db66,False
