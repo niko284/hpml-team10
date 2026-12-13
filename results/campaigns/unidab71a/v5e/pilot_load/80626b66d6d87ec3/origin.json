@@ -1,0 +1,21 @@
+{
+  "repo": "hpml-team10",
+  "revision": "c31b1e5",
+  "summary_path": "results/runs/pilot_load/continuum_c12/replay/summary.json",
+  "summary_sha256": "80626b66d6d87ec3434867a3eb2ab6e8c41b66871550e52e0345c38895f2ce4b",
+  "execution": "hardware",
+  "suite": "pilot_load",
+  "workload": "swebench",
+  "original_tag": "continuum_c12",
+  "max_context": "16384",
+  "concurrency": "12",
+  "num_sessions": "48",
+  "seed": "0",
+  "gap_model": "trace",
+  "gap_seed": "0",
+  "gap_cap": "",
+  "hardware_replay_seconds": "475.453",
+  "status": "pending",
+  "new_run_id": "",
+  "notes": ""
+}

@@ -1,0 +1,21 @@
+{
+  "repo": "hpml-team10",
+  "revision": "c31b1e5",
+  "summary_path": "results/runs/v5e_cost_trace/continuum-cost_c12/replay/summary.json",
+  "summary_sha256": "e4597122117078693ce66567c4cb1e7c59fda5e51844b08f16fca0e3a0749bee",
+  "execution": "hardware",
+  "suite": "v5e_cost_trace",
+  "workload": "swebench",
+  "original_tag": "continuum-cost_c12",
+  "max_context": "16384",
+  "concurrency": "12",
+  "num_sessions": "48",
+  "seed": "0",
+  "gap_model": "trace",
+  "gap_seed": "0",
+  "gap_cap": "",
+  "hardware_replay_seconds": "466.557",
+  "status": "pending",
+  "new_run_id": "",
+  "notes": ""
+}
