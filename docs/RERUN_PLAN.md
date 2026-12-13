@@ -23,7 +23,7 @@ The archive holds small metadata files grouped by campaign. Keep the raw logs un
 
 The audit exits nonzero for missing or inconsistent jobs. Review missing first-token times before using latency metrics. After an interrupted worker has stopped, use `--only` with the pending 16-character IDs and a fresh `--execute` name. Pass both campaign roots to the audit. It rejects duplicate completions. Keep accelerator substitutions labeled. L4 runs cannot supply A100 or RTX 5080 timing profiles.
 
-Flex Start is the default TPU allocation with a provider-enforced lifetime. For other TPU allocations, `SPOT=1` or `TPU_STANDARD=1` uses a 20-minute queue window and a guest deletion timer. Confirm the timer with `systemctl status team10-deadline.timer` and monitor queued resources externally. Restore any temporary subnet setting after the last worker using it is gone.
+Flex Start is the default TPU allocation with a provider-enforced lifetime. For other TPU allocations, `SPOT=1` or `TPU_STANDARD=1` uses a 20-minute default queue window and a guest deletion timer. TPU_QUEUE_WAIT changes only the provisioning window. Confirm the timer with `systemctl status team10-deadline.timer` and monitor queued resources externally. Restore any temporary subnet setting after the last worker using it is gone.
 
 All new jobs use the Team10 scheduler on vLLM 7b77ed581. The same Python policy implementation runs on v5e, L4 and in the CPU simulator. Preserve both original result sets as historical references. The old 0.10.2 engine is outside this campaign.
 
