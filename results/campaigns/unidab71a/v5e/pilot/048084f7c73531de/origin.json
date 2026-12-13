@@ -1,0 +1,21 @@
+{
+  "repo": "hpml-team10",
+  "revision": "c31b1e5",
+  "summary_path": "results/runs/pilot/baseline_c4/replay/summary.json",
+  "summary_sha256": "048084f7c73531decd1a50bf839ed6283f524cf58551ec5aaf6b57f4d7b6cf4c",
+  "execution": "hardware",
+  "suite": "pilot",
+  "workload": "swebench",
+  "original_tag": "baseline_c4",
+  "max_context": "16384",
+  "concurrency": "4",
+  "num_sessions": "16",
+  "seed": "0",
+  "gap_model": "trace",
+  "gap_seed": "0",
+  "gap_cap": "",
+  "hardware_replay_seconds": "230.563",
+  "status": "pending",
+  "new_run_id": "",
+  "notes": ""
+}

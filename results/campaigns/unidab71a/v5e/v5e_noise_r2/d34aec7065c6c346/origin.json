@@ -1,0 +1,21 @@
+{
+  "repo": "hpml-team10",
+  "revision": "c31b1e5",
+  "summary_path": "results/runs/v5e_noise_r2/continuum-cost_c16/replay/summary.json",
+  "summary_sha256": "d34aec7065c6c3469d0f320d713809ebf5c508d119f06e000256947384f1f1e2",
+  "execution": "hardware",
+  "suite": "v5e_noise_r2",
+  "workload": "swebench",
+  "original_tag": "continuum-cost_c16",
+  "max_context": "16384",
+  "concurrency": "16",
+  "num_sessions": "48",
+  "seed": "0",
+  "gap_model": "data/gap_models/tracelab_claude_v0.0.1.json",
+  "gap_seed": "0",
+  "gap_cap": "60.0",
+  "hardware_replay_seconds": "570.972",
+  "status": "pending",
+  "new_run_id": "",
+  "notes": ""
+}
