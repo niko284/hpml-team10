@@ -46,7 +46,7 @@ def sim_cmd(real_summary, policy, out, timing_model, extra):
            "--timing-model", timing_model, "--quiet"]
     for k in WORKLOAD_KEYS:
         v = a.get(k)
-        if v is None:
+        if v is None or f"--{k.replace('_', '-')}" in extra:
             continue
         cmd += [f"--{k.replace('_', '-')}", str(v)]
     # the real server's KV blocks (its measured capacity / block size), unless given explicitly
@@ -54,6 +54,22 @@ def sim_cmd(real_summary, policy, out, timing_model, extra):
     if cap and bs and "--num-gpu-blocks" not in extra:
         cmd += ["--num-gpu-blocks", str(cap // bs)]
     return cmd + extra
+
+
+def check_workload(real, simulated):
+    for summary in (real, simulated):
+        if summary["requests_failed"]:
+            raise ValueError("failed requests in validation inputs")
+    for key in ("requests_ok", "sessions", "kv_capacity_tokens"):
+        if real[key] != simulated[key]:
+            raise ValueError(f"validation mismatch in {key}")
+    for key in WORKLOAD_KEYS:
+        if key not in ("trace", "gap_model") and real["args"].get(key) != simulated["args"].get(key):
+            raise ValueError(f"validation mismatch in {key}")
+    for kind, field in (("trace", "sha256_content"), ("gap_model", "sha256")):
+        signatures = [(s["manifest"].get(kind) or {}).get(field) for s in (real, simulated)]
+        if signatures[0] != signatures[1] or (kind == "trace" and not signatures[0]):
+            raise ValueError(f"validation mismatch in {kind}")
 
 
 def pct(xs, q):
@@ -164,6 +180,9 @@ def main():
     out = {"real_dir": args.real, "sim_dir": args.sim, "timing_model": args.timing_model, "runs": []}
     for r in runs:
         r["sim"] = json.load(open(os.path.join(r["sim_dir"], "replay", "summary.json")))
+        check_workload(r["real"], r["sim"])
+        if r["sim"]["simulated"]["policy"] != r["policy"]:
+            raise ValueError(f"{r['rel']}: simulated policy mismatch")
         row = {"rel": r["rel"], "source": r["real"]["args"]["source"], "policy": r["policy"], "conc": r["conc"],
                "seed": r["real"]["args"]["seed"],
                "real_wall_s": r["real"]["wall_time"], "sim_cpu_s": r["sim"]["simulated"]["sim_seconds"],

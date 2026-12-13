@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import campaign
 from audit_campaign import audit
 import replay
-from sim.validate import run_identity
+from sim.validate import check_workload, run_identity
 
 
 class CampaignTests(unittest.TestCase):
@@ -58,6 +58,22 @@ class CampaignTests(unittest.TestCase):
             self.assertIn(conc, (5, 10))
         with self.assertRaises(ValueError):
             run_identity("hash", {"args": {"tag": "baseline_c5_s0", "concurrency": 10}})
+
+    def test_validation_rejects_stale_results(self):
+        real = dict(args=dict(seed=1), sessions=2, requests_failed=0, requests_ok=12,
+                    kv_capacity_tokens=4096, manifest={"trace": {"sha256_content": "hash"}})
+        check_workload(real, dict(real))
+        for changes in (dict(requests_failed=1), dict(requests_ok=11), dict(args=dict(seed=2)),
+                        dict(manifest={"trace": {"sha256_content": "old"}})):
+            with self.assertRaises(ValueError):
+                check_workload(real, {**real, **changes})
+
+    def test_legacy_tpu_settings(self):
+        for _, row, cfg in campaign.select("v5e", ["tpu_calib", "tpu_val"], 1)[0]:
+            flags = campaign.geometry(campaign.server_flags(row, cfg, 64))
+            self.assertIn("--no-async-scheduling", flags)
+            self.assertEqual(flags[flags.index("--max-num-seqs") + 1], "64")
+            self.assertEqual(flags[flags.index("--block-size") + 1], "16")
 
     def test_audit_checks_raw_logs(self):
         with tempfile.TemporaryDirectory() as temp:

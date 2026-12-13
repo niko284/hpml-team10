@@ -25,6 +25,13 @@ def commands(opts):
         for option in ("timing_model", "cost_table"):
             if a.get(option):
                 a[option] = str(opts.calibration / Path(a[option]).name)
+        if opts.execute and opts.profile == "tpu_v5e":
+            timing = json.loads(Path(a["timing_model"]).read_bytes())
+            padding = timing["padding"]
+            if (padding["kind"] != "tpu" or timing["meta"]["block_size"] != a["block_size"]
+                    or padding["max_num_batched_tokens"] != a["max_num_batched_tokens"]):
+                raise ValueError("incompatible TPU calibration")
+            a["max_num_seqs"] = padding["max_num_seqs"]
         cmd = [sys.executable, str(Path(__file__).with_name("simulate.py")), "--quiet"]
         for name, value in a.items():
             if name == "warmup":
