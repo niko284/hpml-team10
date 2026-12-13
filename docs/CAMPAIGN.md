@@ -1,0 +1,54 @@
+# Unified campaign
+
+[Results index](../results/rerun_status.csv) · [Original arguments](../configs/original_runs.json) · [Inventory](rerun_inventory.csv) · [Validation fixtures](../results/validation)
+
+The source ID is the full SHA-256 of the historical summary. Its first 16 characters name the rerun directory. The index covers 123 hardware and 1,440 simulated configurations. The inventory also records 96 duplicate references. Rows marked outstanding include work still in progress. Never infer completion from a server log or a provisioned VM.
+
+## Serving and workload provenance
+
+| Component | Reproduction input |
+|---|---|
+| Serving engine | Upstream `7b77ed581` with [team10.patch](../patches/team10.patch), built as `3f1bb0be1df12b821f086cd89e34bddd1382301a` |
+| Calibration instrumentation | [step_log.patch](../patches/step_log.patch) adds step recording to the same scheduler with `STEP_LOG_BUILD=1`. Only `serve --steps` records events. |
+| Images | [infra/common.sh](../infra/common.sh) pins both v0.33.0 images by digest. The TPU image supplies TPU-Inference. The CUDA image uses matching prebuilt vLLM kernels. |
+| Original policy inputs | [L4 profile](../results/runs/profile_nvidia-l4/prefill_profile.json), [TPU profile](../results/runs/profile_v5litepod-1/prefill_profile.json), [tool histories](../bench/data/tool_history) |
+| Client | [replay.py](../bench/scripts/replay.py), [workload checks](../results/validation/inputs.json), [TraceLab gaps](../bench/data/gap_models/tracelab_claude_v0.0.1.json) |
+| Method | [Run plan and exceptions](RERUN_PLAN.md) |
+
+Each run records its project commit, server arguments, engine and image in `run_info.json`. The project commit changes as the runner and audit code evolve. Compare the engine revisions separately. Check out the recorded commit in a separate worktree to inspect exactly the shipped client. The corresponding archives are stored in the team's private GCS bucket. The original team contributions are integrated from hpml-team10, the Team 10 vLLM port and continuum_gpu at a7e4e8e.
+
+| Prefix | Scope |
+|---|---|
+| `unidab71a` | 48 standard v5e jobs, four workers |
+| `calf076a` | Two v5e calibration and six held-out jobs. The 32k TPU-Inference settings use 16-token blocks and a 64-sequence limit after a failed 256-sequence smoke test. |
+| `uni009df` | Original L4 group, one worker |
+| `prof0f5a_v5litepod-1` | Newly measured prefill profile. The exact replays retain their historical policy inputs. |
+| `bucket0f5as0`, `bucket0f5as1` | Separate request-bucket probes. The 256 request slots require a different block size, 64 tokens. Keep these outside the calibration fit. |
+
+## Audit and retrieve
+
+Compact metadata are tracked under `results/campaigns`. Raw hardware logs live under the GCS prefix in each index row. The ignored local copy lives in `results/raw`. Access requires a team cloud account. For example, retrieve and independently audit the standard v5e group from the repository root.
+
+```bash
+mkdir -p results/raw/unidab71a
+gcloud storage rsync --recursive gs://hpml-team10/results/runs/unidab71a results/raw/unidab71a
+python bench/scripts/audit_campaign.py v5e results/raw/unidab71a --archive results/campaigns \
+  --suite pilot pilot_load v5e_cost_trace v5e_cost_tracelab v5e_noise_r1 v5e_noise_r2 \
+  v5e_noise_r3 v5e_final_r1_B v5e_final_r2_B v5e_final_r3_B
+python bench/scripts/catalog.py
+```
+
+The checks cover per-session turn order, raw counts, errors, trace hashes and the source mapping. Missing first-token times are reported separately. The catalog is regenerated from audited metadata. It rejects a duplicate source ID. A simulator row requires its own validation marker. Neither fixture measurements nor historical summary files count as fresh runs.
+
+## Simulator
+
+Use Linux with the patched CPU vLLM source on PYTHONPATH, the Qwen3-4B model config and tokenizer locally, and the two verified compressed trace files. The validation command requires both calibration logs and all six held-out results. Set TRACES, MODEL and FIT to absolute paths. Use a fresh FIT directory. The wrapper checks trace IDs, counts and workload parameters before producing the cost tables.
+
+```bash
+python bench/scripts/sim/calibrate_v5e.py --root results/raw/calf076a/v5e \
+  --trace "$TRACES/sessions.jsonl.gz" --model "$MODEL" --out "$FIT"
+WORKERS=4 bash bench/run_sim.sh tpu_v5e "$TRACES" "$FIT" results/simulations "$MODEL"
+python bench/scripts/catalog.py
+```
+
+The simulated pressure points keep the original block counts. Their 64-sequence limit follows the new calibration. The historical table named nopad uses 16-token spacing and unpadded request counts. GPU substitutes require their own calibration and explicit device labels. A missing accelerator cannot supply a new timing model.

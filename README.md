@@ -9,9 +9,10 @@ Google Cloud GPU VM and a TPU VM; only the model execution layer underneath diff
 | `bench/` | trace preparation, replay client, sweeps, results log, data provenance (imported from continuum_gpu with its history) |
 | `docker/` | notes on the base images |
 
-The serving engine is the `team10` branch of our vLLM fork: upstream vLLM `7b77ed5` (the vLLM in
-`vllm/vllm-tpu:v0.33.0`) plus Continuum (`--scheduling-policy continuum`); see `CONTINUUM_PORT.md`
-in the fork. Its default `fcfs` policy is upstream vLLM (prefix caching, LRU eviction).
+The [unified campaign](docs/CAMPAIGN.md) uses upstream vLLM `7b77ed581` with
+[Team 10's scheduler](patches/team10.patch). Both FCFS and Continuum use this build.
+The [results index](results/rerun_status.csv) links each original configuration to its verified
+rerun, including the device and exact code revisions. Historical runs remain in `results/runs`.
 
 ## Machines
 
@@ -44,17 +45,15 @@ How the fork gets onto each platform:
 
 ## How code reaches a VM
 
-VMs have no GitHub access. `up.sh` uploads `git archive` of this repo's `HEAD` and of the fork's
-`team10` branch to `gs://hpml-team10/src/<name>/<sha>.tar.gz`, and the VM installs them into
-`/data/src/{hpml-team10,vllm}` on boot (`fetch-src`). Only committed code is shipped; every run records
-the commits. After new commits, `infra/sync.sh <vm>` ships and installs them on a running VM (a GPU VM
-rebuilds its image if the fork changed); then restart `serve`.
-
-The fork is found at `../vllm` (a sibling checkout of this repo) unless `VLLM_SRC` is set. Set it up
-next to this repo with:
+`up.sh` uploads archives of this repository's HEAD and the reproducibly patched vLLM revision to
+`gs://hpml-team10/src/<name>/<sha>.tar.gz`. The VM installs both under `/data/src` on boot.
+The startup scripts are sent separately as VM metadata. Use a clean checkout for reproduction.
+The build reads upstream Git objects from `../vllm` unless `VLLM_SRC` is set.
 
 ```bash
-git clone --filter=blob:none -b team10 https://github.com/niko284/vllm.git ../vllm
+git clone --filter=blob:none --no-checkout https://github.com/vllm-project/vllm.git ../vllm
+source infra/common.sh
+unified_revision
 ```
 
 ## Workflow
