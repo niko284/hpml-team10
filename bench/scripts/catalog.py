@@ -58,9 +58,11 @@ def rows():
             if row["status"] == "alias":
                 continue
             key = row["summary_sha256"]
+            device = original[key]["device"]
+            pending = "out_of_scope" if device in ("a100", "nvidia-tesla-a100") else "outstanding"
             yield dict(source=key, suite=row["suite"], execution=row["execution"],
-                       original_device=original[key]["device"],
-                       status="verified" if key in observed else "outstanding",
+                       original_device=device,
+                       status="verified" if key in observed else pending,
                        **observed.pop(key, {}))
     if observed:
         raise ValueError(f"unknown jobs: {list(observed)}")
@@ -75,5 +77,5 @@ if __name__ == "__main__":
         writer.writeheader()
         writer.writerows(entries)
     for kind in sorted({row["execution"] for row in entries}):
-        group = [r for r in entries if r["execution"] == kind]
+        group = [r for r in entries if r["execution"] == kind and r["status"] != "out_of_scope"]
         print(kind, sum(r["status"] == "verified" for r in group), "/", len(group))

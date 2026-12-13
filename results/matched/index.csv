@@ -11,7 +11,7 @@ v5e,cost,3,reused,results/campaigns/unidab71a/v5e/v5e_noise_r3/15c9364a1ad187ae/
 v5e,always_hold,1,verified,results/matched/runs/mtfirsta/always_hold/r1/replay/summary.json,gs://hpml-team10/results/runs/mtfirsta/always_hold/r1
 v5e,always_hold,2,outstanding,,
 v5e,always_hold,3,outstanding,,
-v5e,bnow,1,outstanding,,
+v5e,bnow,1,verified,results/matched/runs/mtfirsta/bnow/r1/replay/summary.json,gs://hpml-team10/results/runs/mtfirsta/bnow/r1
 v5e,bnow,2,outstanding,,
 v5e,bnow,3,outstanding,,
 v5e,ema,1,outstanding,,
