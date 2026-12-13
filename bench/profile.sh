@@ -10,7 +10,8 @@ bench="$(cd "$(dirname "$0")" && pwd)"
 source /etc/team10.env
 MODEL="${MODEL:-Qwen3-4B}"
 SERVE_ARGS="${SERVE_ARGS:---max-model-len 16384 --block-size 32 --num-gpu-blocks-override 1591}"
-run="profile_${ACCELERATOR}"
+run="${PROFILE_RUN:-profile_${ACCELERATOR}}"
+[[ ! -e /data/results/runs/$run ]] || exit 1
 
 if sudo docker ps --format '{{.Names}}' | grep -qx vllm; then
   echo "a vllm server is running (a sweep?); profile needs an idle server -- stop it first" >&2
