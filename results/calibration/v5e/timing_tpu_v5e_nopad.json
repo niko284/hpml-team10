@@ -1,0 +1,238 @@
+{
+ "meta": {
+  "calibration_runs": [
+   "/mnt/c/Users/nbala/Documents/GitHub/hpml-team10/results/raw/calf076a/v5e/tpu_calib/4a4b83c409d638bc",
+   "/mnt/c/Users/nbala/Documents/GitHub/hpml-team10/results/raw/calf076a/v5e/tpu_calib/d396ca6c35883af8"
+  ],
+  "features": {
+   "exec": [
+    "const",
+    "tokens_padded_k",
+    "prefill_attn_Mpairs",
+    "decode_kv_k",
+    "reqs_10"
+   ],
+   "sched": [
+    "const",
+    "scheduled_10",
+    "waiting_10",
+    "pinned_10",
+    "new_prompt_kblocks"
+   ],
+   "update": [
+    "const",
+    "scheduled_10",
+    "finished"
+   ],
+   "gap": [
+    "const",
+    "added",
+    "added_prompt_10k"
+   ],
+   "frontend": [
+    "const_s",
+    "per_10k_prompt_tokens_s"
+   ]
+  },
+  "units": "seconds",
+  "fit_report": [
+   "### In-sample (fit on all calibration runs)",
+   "- 4a4b83c409d638bc: 110333 steps; exec R\u00b2 0.999; per-step |err| xla 0.8% (n=110258); busy time actual 3320.4 s vs model 3310.9 s (-0.29%)",
+   "- d396ca6c35883af8: 52957 steps; exec R\u00b2 0.999; per-step |err| xla 1.2% (n=52902); busy time actual 1404.7 s vs model 1414.1 s (+0.67%)",
+   "### Leave-one-run-out: fit without 4a4b83c409d638bc, test on it",
+   "- 4a4b83c409d638bc: 110333 steps; exec R\u00b2 0.999; per-step |err| xla 1.2% (n=110258); busy time actual 3320.4 s vs model 3287.9 s (-0.98%)",
+   "### Leave-one-run-out: fit without d396ca6c35883af8, test on it",
+   "- d396ca6c35883af8: 52957 steps; exec R\u00b2 0.999; per-step |err| xla 1.4% (n=52902); busy time actual 1404.7 s vs model 1420.4 s (+1.12%)",
+   "- frontend fe_in: median 4.8 ms, p90 7.8 ms",
+   "- frontend first: median 7.6 ms, p90 13.0 ms",
+   "- frontend last: median 1.6 ms, p90 4.2 ms"
+  ],
+  "frontend_in": [
+   0.0011135854724083777,
+   0.0024354865029237124
+  ],
+  "setup_idle_engine": [
+   0.006739091253910366,
+   0.0015117450029618015
+  ],
+  "n_idle_adds": 135,
+  "block_size": 16
+ },
+ "exec": {
+  "xla": [
+   0.01057051311178637,
+   0.04024088540099466,
+   0.003866977088863557,
+   0.000200591938116224,
+   0.003965400455838899
+  ]
+ },
+ "sched": [
+  0.0003013713902266099,
+  -0.00010071412335591534,
+  0.0020815452310757546,
+  -0.0004222087491105003,
+  0.0007315075142061718
+ ],
+ "update": [
+  3.681890461535381e-05,
+  0.00010729912454761776,
+  0.0003802283479566742
+ ],
+ "gap": [
+  4.958379855328086e-05,
+  5.3587014168832286e-05,
+  -1.1644760751061165e-06
+ ],
+ "frontend": {
+  "in": [
+   0.007852676726318744,
+   0.003947231505885514
+  ],
+  "first": [
+   0.002072859319697771,
+   0.00387795833887558
+  ],
+  "last": [
+   0.0012152862976525893,
+   0.0007193079551571642
+  ]
+ },
+ "padding": {
+  "kind": "tpu",
+  "max_num_batched_tokens": 2048,
+  "max_num_seqs": 64,
+  "bucket_padding_gap": 16,
+  "token_buckets": [
+   16,
+   32,
+   48,
+   64,
+   80,
+   96,
+   112,
+   128,
+   144,
+   160,
+   176,
+   192,
+   208,
+   224,
+   240,
+   256,
+   272,
+   288,
+   304,
+   320,
+   336,
+   352,
+   368,
+   384,
+   400,
+   416,
+   432,
+   448,
+   464,
+   480,
+   496,
+   512,
+   528,
+   544,
+   560,
+   576,
+   592,
+   608,
+   624,
+   640,
+   656,
+   672,
+   688,
+   704,
+   720,
+   736,
+   752,
+   768,
+   784,
+   800,
+   816,
+   832,
+   848,
+   864,
+   880,
+   896,
+   912,
+   928,
+   944,
+   960,
+   976,
+   992,
+   1008,
+   1024,
+   1040,
+   1056,
+   1072,
+   1088,
+   1104,
+   1120,
+   1136,
+   1152,
+   1168,
+   1184,
+   1200,
+   1216,
+   1232,
+   1248,
+   1264,
+   1280,
+   1296,
+   1312,
+   1328,
+   1344,
+   1360,
+   1376,
+   1392,
+   1408,
+   1424,
+   1440,
+   1456,
+   1472,
+   1488,
+   1504,
+   1520,
+   1536,
+   1552,
+   1568,
+   1584,
+   1600,
+   1616,
+   1632,
+   1648,
+   1664,
+   1680,
+   1696,
+   1712,
+   1728,
+   1744,
+   1760,
+   1776,
+   1792,
+   1808,
+   1824,
+   1840,
+   1856,
+   1872,
+   1888,
+   1904,
+   1920,
+   1936,
+   1952,
+   1968,
+   1984,
+   2000,
+   2016,
+   2032,
+   2048
+  ],
+  "pad_requests": false
+ }
+}
