@@ -1,0 +1,3276 @@
+diff --git a/CONTINUUM_PORT.md b/CONTINUUM_PORT.md
+new file mode 100644
+index 000000000..163e73445
+--- /dev/null
++++ b/CONTINUUM_PORT.md
+@@ -0,0 +1,335 @@
++# Continuum on this vLLM (team10 fork)
++
++Port of [Continuum](https://arxiv.org/abs/2511.02230) from
++`github.com/Hanchenli/vllm-continuum@316a587` (vLLM v0.10.2) onto vLLM `7b77ed5`
++(the vLLM inside `vllm/vllm-tpu:v0.33.0`). GPU and TPU (tpu-inference) both use
++this scheduler, so one branch serves both.
++
++Enable with `vllm serve ... --scheduling-policy continuum --enable-prefix-caching`.
++The default policy (`fcfs`) behaves exactly like upstream.
++
++## Request fields
++
++Top-level JSON fields on `/v1/completions` and `/v1/chat/completions`, passed to the
++scheduler through `SamplingParams.extra_args`:
++
++| Field | Meaning |
++|---|---|
++| `job_id` | agent session id; turns of one agent share it |
++| `is_last_step` | true on the agent's final turn (never pinned) |
++| `this_func_call` | tool the agent calls after this turn (TTL key); `""` = no tool call. Unset = parsed from the output (one ```` ```bash ```` block, first word) |
++| `last_func_call` | informational |
++
++## What was ported
++
++| Original (v0.10.2 fork) | Here |
++|---|---|
++| `vllm/v1/core/estimate_with_func.py` | same path: `ToolCallEstimator`, `ToolCallParser`, `Continuum_Recorder` |
++| `Scheduler._free_blocks` pin / same-job unpin | `Scheduler._free_blocks` |
++| `unpin_requests_regular` at the start of `schedule()` | same |
++| `pop_running_request_based_on_last_step` (preemption) | `_continuum_preemption_victim` |
++| waiting-queue liveness unpin (`new_blocks is None`, nothing running) | same place in the waiting loop |
++| `ContinuumRequestQueue` (pinned jobs first, then job-level FCFS) | `request_queue.py` |
++| `Request.job_id / is_last_step / this_func_call / last_func_call` | `Request.__init__`, from `extra_args` |
++| protocol fields (completion, chat, responses) | completion and chat only |
++| `scheduler_timestamps` (written on shutdown to `$RUN_OUTPUT_DIR`) | same; also for non-continuum policies when `RUN_OUTPUT_DIR` is set, as in the original |
++
++Not ported (unrelated to Continuum): abort-on-client-disconnect in the serving
++classes, the commented-out `vllm bench` CLI, debug prints, bundled
++`mini-swe-agent/` and `continuum_exp/`.
++
++## Behavior kept from the public code
++
++- By default, a fixed 2 s TTL (`FIXED_THRESHOLD_CONTINUUM`; the "static" rule): pin
++  if the tool's running-average latency is <= 2 s or unknown, otherwise don't pin.
++  The paper's cost-based TTL can be turned on instead; see
++  [Cost-based TTL](#cost-based-ttl-paper-eq-2).
++- A pin ends on TTL expiry (checked once per `schedule()` call, unless that job's
++  next turn is waiting) or when the job's next turn finishes.
++- Under memory pressure with <= 1 running request, the pin that ends last is
++  released instead of preempting; with more, the running request of the most
++  recently arrived job (not on its last step, if possible) is preempted. Pins are
++  not released for running requests in that case (as in the original).
++- Learned tool latencies live in scheduler memory: restart the server per run.
++
++## Deliberate differences (marked `team10` in the code)
++
++1. Client-supplied `this_func_call` wins over output parsing (`""` = no pin).
++   Same as `continuum_gpu/patches/continuum-client-func-call.patch`.
++2. Crash fixes: the original raised `IndexError` when one running request needed
++   blocks and nothing was pinned (now falls back to vLLM's default self-preemption),
++   and `KeyError`/`AssertionError` in the estimator when a job's next request
++   arrived before the previous one finished.
++3. Preemption restores the victim's token/encoder budget (the original forgot the
++   token budget) using upstream's priority-preemption bookkeeping.
++4. `unpin_requests_regular` iterated a list while removing from it (could skip pins).
++5. Requests without `job_id` are never pinned and are their own job in the
++   queue order (the original grouped all of them under `None`).
++6. `reset_prefix_cache` releases all pins first (pinned blocks made it fail).
++7. Tokenizer for output parsing is loaded lazily; estimator only exists under
++   `--scheduling-policy continuum`.
++8. Pinned blocks are released through `_free_request_blocks`, so the new
++   deferred-free path (async scheduling + KV connectors) is respected.
++
++## Cost-based TTL (paper Eq. 2)
++
++The public code never implemented the paper's TTL rule; the rule here was built from
++the paper alone (arXiv 2511.02230v7, Sec. 4.1-4.2, 5.1-5.2, Algorithm 1). Choose it with
++`--additional-config` (no new CLI flags). It is read only under
++`--scheduling-policy continuum`. `fcfs` and `priority` never parse it; they log a
++warning if a `"continuum"` key is present.
++
++```
++vllm serve ... --scheduling-policy continuum --enable-prefix-caching \
++  --additional-config '{"continuum": {"ttl": "cost", "profile": "/data/results/runs/profile_<accelerator>/prefill_profile.json"}}'
++```
++
++On TPU, put other tpu-inference keys in the same JSON object (tpu-inference reads only
++its own keys). Without a `"continuum"` key, or with `"ttl": "static"`, the scheduler
++behaves exactly as before.
++
++### Keys
++
++All keys go under `additional_config["continuum"]`. Unknown keys and invalid values
++are rejected at startup. `profile` is required only for `ttl: "cost"`; the static rule
++neither needs nor reads it. With the cost rule, a profile that is missing, isn't JSON,
++or has neither a fit nor 3 usable cold points makes startup fail with a `ValueError`
++that names `continuum.profile`. A bad `history` file fails the same way.
++
++| Key | Default | Rule | Meaning / where the default comes from |
++|---|---|---|---|
++| `ttl` | `"static"` | both | `"static"`: the public code's rule. `"cost"`: Eq. 2 |
++| `history` | none | both | JSON file of tool durations loaded at startup ([History preload](#history-preload)) |
++| `static_ttl` | `2.0` | static | TTL in seconds, and the mean-latency cutoff (public code: 2 s). For TTL sweeps |
++| `profile` | required | cost | `prefill_profile.json` from `bench/scripts/profile_prefill.py`, used for Prefill-Reload |
++| `default_ttl` | `2.0` | cost | T_default in seconds (the paper gives no number; 2 s is the public code's TTL). `"exp1"` = the paper's derivation, see below |
++| `min_records` | `100` | cost | K (paper: K = 100) |
++| `global_fallback` | `true` | cost | a tool with <= K records uses all tools' records (paper). `false`: it uses T_default |
++| `queue_delay` | `"evicted"` | cost | T: which requests' queueing delay to average (`"evicted"` or `"all"`), or a fixed value in seconds |
++| `queue_delay_window` | `100` | cost | T is the mean of the last N samples (paper: "sliding window", no size given) |
++| `eta` | `"online"` | cost | η: estimated online, or a fixed number in [-1, 1] |
++| `eta_prior` | `1.0` | cost | η used until the online estimate exists (paper's cold-start assumption: η = 1) |
++| `eta_min_jobs` | `10` | cost | finished jobs needed before the online η is used (our choice) |
++| `max_ttl` | none | cost | optional upper bound on τ in seconds (the paper has none) |
++| `max_history` | `10000` | cost | most recent durations kept per tool, and for all tools together; `0` = keep all (paper: unbounded). Must be 0 or > K |
++| `queue` | `"job_fcfs"` | both | waiting-queue order. `"job_fcfs"`: Continuum's (pinned jobs first, then job-level FCFS). `"fcfs"`: vLLM's stock queue, keeping pins ("pin only" ablation) |
++| `pin_release` | `"on_idle"` | both | when a running request needs blocks. `"on_idle"`: Continuum's (a pin is released only if at most one request runs; otherwise a running request is preempted). `"before_preempt"`: release pins (latest-ending first) before preempting |
++| `hold_cost` | `"paper"` | cost | holding cost per second. `"paper"`: 1. `"pressure"`: grows with KV-cache usage (below) |
++| `pressure_pivot` | `0.8` | cost | `hold_cost: "pressure"`: KV usage at which the rate is 1 (experiment 2: the cache was a median 82–93% full at 16 agents; 0.5 would make nearly every loaded decision "don't pin") |
++| `pressure_floor` | `1.0` | cost | `hold_cost: "pressure"`: lowest rate; 1 never holds longer than the paper's rule |
++
++### Formula
++
++Eq. 1: τ* = argmax_τ P(τ,f)·Benefit(r) − Cost(τ,r), with Cost(τ,r) = MemUsage(r)/ℳ·τ,
++Benefit(r) = CacheMissCost(r) + OutofOrderCost(r), CacheMissCost(r) =
++MemUsage(r)·Prefill-Reload(r)/ℳ, and OutofOrderCost(r) = 𝒯/ℳ·MemUsage(r)·η. Every term
++carries the factor MemUsage(r)/ℳ. Dividing it out gives Eq. 2, which is what the code
++computes (`CostTTLPolicy.decide`, `best_ttl`):
++
++```
++tau* = argmax over tau in C of   P(tau, f) * (T * eta + Recompute(r))  -  h(r) * tau
++
++P(tau, f) = |{d in S' : d <= tau}| / |S'|
++C         = {0} ∪ {distinct d in S'} (only d <= max_ttl, if max_ttl is set)
++S'        = S[f]            if |S[f]| > K
++          = S (all tools)   else if |S| > K and global_fallback
++          -> tau* = T_default   otherwise (also capped by max_ttl)
++Recompute(r) = Prefill-Reload(r) = a + b*L + c*L^2  (clamped >= 0), L = r.num_tokens
++h(r)      = 1   (the holding cost per second left after dividing out MemUsage(r)/M)
++```
++
++r is pinned for τ* seconds if τ* > 0.01 s. Pinning, unpinning and the release order
++under memory pressure are unchanged; only the TTL of each pin is different. Ties go to
++the smaller τ. Each decision costs O(log n + m), where m is the number of recorded
++durations below Benefit/h: a longer τ scores at most Benefit − h·τ ≤ 0 ≤ score(0). At the
++10k cap the worst case is about 0.4 ms in CPython.
++
++### Interpretation choices
++
++- **Tool duration.** Unchanged from the port, and the same as the paper (Sec. 5.1): the
++  server-side arrival of a job's next request minus the finish of its previous
++  request. Turns with no tool call (`this_func_call` `""`/unparsed) and requests
++  without `job_id` are left out of S[f] and S. The static rule still records them, as
++  before.
++- **Candidates and P.** As in the paper (Sec. 4.2): the distinct recorded durations
++  plus τ = 0, and P counts durations ≤ τ. The TTL is decided once, when the request
++  finishes (Algorithm 1, OnRequestFinish), and is not recomputed later.
++- **Cold start.** The paper's text has three tiers: if |S| ≤ K, use T_default;
++  otherwise, if |S[f]| ≤ K, use P from all tools' records; otherwise use S[f]. The
++  paper writes |S| in the first condition and |S[f]| in the second. We read |S| as
++  the all-tools count, because otherwise the second tier could never be reached.
++  `global_fallback: false` gives the simpler reading (T_default whenever
++  |S[f]| ≤ K). "More than K records" means count > K, counting every record ever added
++  (not only those still in the window).
++- **T_default.** The paper defines it as the optimal τ* when durations are Exp(1) and
++  η = 1, but gives neither a number nor a time unit. The default here is 2.0 s, the
++  public code's TTL. `"default_ttl": "exp1"` computes the paper's version with a 1 s
++  mean: maximizing (1 − e^−τ)·B − h·τ gives τ = ln(B/h) if B > h, else 0, with
++  B = 𝒯 + Prefill-Reload(r). For short contexts Prefill-Reload is below 1 s and 𝒯
++  starts at 0, so "exp1" means no pins during cold start. That is why it is not the
++  default.
++- **Prefill-Reload, no offloading.** No KV offloading is used here, so a cache miss
++  costs prefill time only, and the GPU-CPU bandwidth term is not used. The profile's
++  stored `cold_fit_net_of_overhead` coefficients (a, b, c) are used as they are. They
++  are the paper's model: a least-squares quadratic of cold prefill time vs context
++  length. If the fit is missing, the cold points net of `overhead.median` are refit
++  with the same least-squares quadratic (`numpy.polyfit`, which gives the same
++  coefficients). The fixed per-request overhead (HTTP, scheduling, one decode step) is
++  left out because a cache hit pays it too. The intercept a of the net fit is kept, as
++  the paper's "full prefill time". It is a few ms, and strictly it cancels (see next
++  point).
++- **Where Prefill-Reload is evaluated.** L = `r.num_tokens` (prompt + generated tokens)
++  when r finishes: the context its next turn resumes from, and exactly the KV cache a
++  pin keeps. The next turn's new tokens (tool output, Δ) are prefilled whether or not
++  the cache was kept. Under the quadratic model, cold(L+Δ) − warm(Δ | L cached) =
++  b·L + c·L², whatever Δ is. So the extra cost of a miss depends only on L, which is
++  good because Δ is unknown when the TTL is chosen. Like the paper ("approximate by the
++  full prefill time"), this ignores pages that are still in the free-block LRU and
++  would hit anyway, and the < 1 block difference from block-granular hits.
++- **𝒯 (queueing delay).** The paper says "sliding window average for queueing delay
++  experienced by requests who was evicted" (Sec. 4.2) and "average queueing delay for
++  previous requests" (Sec. 4.1). It gives no window size and no exact timestamps, and
++  it initializes 𝒯 to 0. Here, a sample is the time from the scheduler's `add_request`
++  to the request's first scheduling. With `"evicted"` (default), only later turns of a
++  job whose previous turn is not pinned at the moment it is scheduled count. Those are
++  the requests whose KV cache was dropped (never pinned, τ* = 0, TTL expired, or
++  released under memory pressure), which is exactly the out-of-order cost a pin avoids.
++  First turns, and turns that were still pinned (they get queue priority), are left
++  out. `"all"` uses every request (the Sec. 4.1 wording). A number fixes 𝒯. Samples
++  are averaged unweighted. The paper's per-unit-context form (𝒯/ℳ times MemUsage(r))
++  cancels to this in Eq. 2. The window holds the last 100 samples (our choice). Until
++  the first sample, 𝒯 = 0.
++- **η (memoryfulness).** The paper defines η = −Corr(k, N−k), with N a program's total
++  number of requests and k the number already served, but doesn't say how it is
++  estimated. We estimate it online from what the scheduler sees. When a job's
++  `is_last_step` request arrives, N is that job's request count, and the job adds one
++  sample (k, N−k) per request, k = 0..N−1. The Pearson correlation over all these
++  samples is updated in O(1) per job with exact integer sums. Fixed-length jobs give
++  η = 1, geometric lengths give η ≈ 0 (tested). Until 10 jobs have finished (or while
++  the correlation is undefined), η = `eta_prior` = 1, the paper's cold-start assumption.
++  η is not clipped beyond its natural [−1, 1]: the paper allows negative η. Caveats:
++  jobs that never send `is_last_step` don't contribute, and early in a run short jobs
++  finish first (survivorship). If either matters, set `eta` to a fixed value, for
++  example one computed offline from the trace's turn counts.
++- **Holding cost.** The rate is h = 1, as in Eq. 2. Because MemUsage(r)/ℳ is divided
++  out, the paper's rule ignores how much memory r holds and how much memory is free.
++  Memory pressure is handled only by the existing release/preemption order.
++- **No TTL cap and unbounded history in the paper.** `max_ttl` is off by default.
++  `max_history` = 10000 per tool behaves the same as unbounded history for runs with
++  fewer records per tool; it only bounds memory and time on long-lived servers.
++
++### History preload
++
++`"history": "/path/tool_history.json"` works with both rules. The format is
++
++```json
++{"tools": {"cd": [0.41, 0.38], "python": [3.2, 12.9], "str_replace_editor:view": [0.2]}}
++```
++
++Each tool name must be spelled exactly as `this_func_call` (the estimator's key). Each
++list holds durations in seconds (same definition as above: the job's next arrival minus
++the previous finish), oldest first. Other top-level keys are ignored, so the file can
++carry metadata. At startup (`ToolCallEstimator.preload_history`), every sample is
++recorded as if it had been observed live, before any live sample:
++
++- static rule: it is appended to `record_func_call_to_exec_time[f]`, and the running
++  mean `func_call_to_exec_time[f]` is recomputed.
++- cost rule: the same, and it is also added to S[f] and S (subject to `max_history`,
++  which keeps the newest samples), so tools with more than K preloaded samples skip
++  cold start.
++
++Live observations keep being added on top. The keys `"null"` and `""` (turns with no
++tool call) are skipped and counted: such turns are never pinned, so those durations
++affect no decision in either rule, and the cost rule doesn't record them live either.
++The durations must be non-negative numbers; anything else fails at startup. Only tool
++durations are preloaded. 𝒯 still starts at 0 and η at `eta_prior`; set `queue_delay` /
++`eta` to fixed values if a run should also start with those in steady state. The
++server logs how many tools and samples were loaded, and the counts are written to
++`continuum_meta.json` (see below).
++
++### Where a hardware-aware variant plugs in
++
++The rule only uses two functions of the request, built in
++`build_cost_terms(config)` in `vllm/v1/core/estimate_with_func.py`:
++
++- `RecomputeCost = Callable[[Request], float]`: Prefill-Reload(r) in seconds. Now
++  `QuadraticPrefillCost` (the paper's quadratic, from the profile). A hardware-aware
++  version could, for example, interpolate the measured cold points (TPU prefill comes
++  in shape-bucket steps that a quadratic smooths over), use the profile's `warm`
++  measurements, or account for blocks that are still cached.
++- `HoldingCostRate = Callable[[Request], float]`: Cost(τ, r)/τ in the units of Benefit
++  (seconds). Now `paper_holding_cost_rate` = 1. A hardware-aware version could keep the
++  MemUsage(r)/ℳ factor instead of cancelling it, or scale it by how scarce HBM is on
++  the chip. It must be > 0.
++
++`hold_cost: "pressure"` is one such variant (team10, `PressureHoldingCostRate`): the
++rate is the odds that a block is in use when the TTL is decided, scaled to 1 at
++`pressure_pivot`: max(`pressure_floor`, odds(u) / odds(pivot)), odds(u) = u / (1 − u),
++u = KV usage (pinned caches included, u clamped at 0.99). At the default pivot 0.8 the
++rate is 1 up to 80% full, 2.25 at 90%, 4.75 at 95%, 24.75 at 99%. The scheduler passes the usage getter
++(`kv_usage`). The decision records `kv_usage`.
++
++Ablations that are not cost terms: `queue: "fcfs"` keeps every pin decision and changes
++only the waiting order; `static_ttl: 0` keeps Continuum's order and never pins. Both
++keep Continuum's preemption victim (the running request of the latest-arriving job),
++which differs from stock vLLM's (the last scheduled request). `pin_release:
++"before_preempt"` changes that path: with Continuum's default, pins are never released
++for a running request while two or more requests run, so pinned memory turns into
++preemptions.
++
++To add one, give it a new config key (for example `"recompute": "interp"`) and choose
++it in `build_cost_terms`. `CostTTLPolicy` and `best_ttl` stay as they are. Tests can
++also pass these functions straight to `CostTTLPolicy(...)`
++(`test_cost_terms_are_replaceable`).
++
++### Timeline (`scheduler_timestamps`)
++
++The `pinned_time` event now also holds the decision: `ttl`, `ttl_rule`
++(`static`/`cost`), `ttl_source`, and `tool`. `ttl_source` is `no_history` or
++`mean_latency` for the static rule, and `default`, `global` or `tool` for the cost
++rule. The static rule adds `mean_latency`. The cost rule adds `num_tokens` (L),
++`prefill_reload`, `queue_delay` (𝒯), `eta`, `benefit` (𝒯·η + Prefill-Reload),
++`hold_rate`, `num_records` (|S'|), `p_within_ttl` (P(τ*, f)) and, with
++`hold_cost: "pressure"`, `kv_usage`. Times are in seconds.
++A new `not_pinned_time` event with the same fields is written when a finished turn
++(with `job_id`, not its last step) was not pinned. Its `ttl` is 0, and `ttl_source`
++is `no_tool` if there was no tool call. These fields are new in both rules. The
++scheduling itself is unchanged in static mode.
++
++Under `--scheduling-policy continuum`, `continuum_meta.json` is written next to
++`scheduler_timestamps` on shutdown. It holds the parsed config, the history-preload
++summary (`path`, `tools`, `samples`, `samples_per_tool`, `skipped_no_tool_samples`;
++null without a preload) and, for the cost rule, the Prefill-Reload fit in use. The
++`scheduler_timestamps` format is unchanged (job_id -> events).
++
++### Notes
++
++- The profile must come from the same model, accelerator and serving settings
++  (chunk size / `--max-num-batched-tokens`) as the run. The server logs the
++  coefficients and the profile's model/host/date at startup.
++- `profile` and `history` are opened by the engine-core process when the scheduler
++  starts. In a container they must be container paths (for example under `/data`).
++- vLLM's config hash includes `additional_config`, so each distinct `"continuum"`
++  setting gets its own torch.compile cache entry. This means one recompile per new
++  setting if the cache is kept between runs. It does not change behavior.
++- Learned statistics (durations, 𝒯, η) live in scheduler memory, so restart the server
++  per run, as before. Use `history` to start a run from known tool durations.
++
++## Tests
++
++CPU only:
++`VLLM_TARGET_DEVICE=cpu PYTHONPATH=. pytest tests/v1/core/test_continuum_scheduler.py tests/v1/core/test_continuum_cost_ttl.py tests/v1/core/test_continuum_ablation.py`
++
++The scheduler logs `Scheduler: policy=... async_scheduling=... max_num_batched_tokens=...
++max_num_seqs=...` at startup for every policy, since async scheduling is resolved
++silently and changes step timing.
++
++- `test_continuum_scheduler.py`: the port (pinning, queue order, preemption, recorder).
++- `test_continuum_cost_ttl.py`: config parsing, the static rule and `static_ttl`, the
++  Eq. 2 argmax (hand-built histories and a brute-force comparison), cold start /
++  global fallback / `exp1` / `max_ttl`, 𝒯 sampling, η, profile loading and refit
++  (and startup failures), the history preload in both rules (and bad files),
++  replaceable cost terms, the recorded decision fields, and `continuum_meta.json`.
++- `test_continuum_ablation.py`: `queue`, `pin_release` and the pressure holding cost
++  (config, rate formula, TTL under a full cache, recorded usage, stock queue order with
++  pins, releasing pins before preempting).
+diff --git a/tests/v1/core/test_continuum_ablation.py b/tests/v1/core/test_continuum_ablation.py
+new file mode 100644
+index 000000000..6ef165b80
+--- /dev/null
++++ b/tests/v1/core/test_continuum_ablation.py
+@@ -0,0 +1,216 @@
++# SPDX-License-Identifier: Apache-2.0
++# SPDX-FileCopyrightText: Copyright contributors to the vLLM project
++"""team10 ablation and memory-pressure options of Continuum: queue order
++("pin only"), releasing pins before preempting, and a holding cost that
++grows with KV-cache usage."""
++
++import pytest
++
++from vllm.utils.hashing import sha256
++from vllm.v1.core.estimate_with_func import (
++    ContinuumConfig,
++    CostTTLPolicy,
++    PressureHoldingCostRate,
++    ToolCallEstimator,
++    build_cost_terms,
++)
++from vllm.v1.core.kv_cache_utils import init_none_hash
++from vllm.v1.core.sched.request_queue import (
++    ContinuumRequestQueue,
++    FCFSRequestQueue,
++)
++
++from .test_continuum_cost_ttl import K, cost_scheduler, events, fill, write_profile
++from .test_continuum_scheduler import continuum, make_req, run_to_completion, step
++
++
++@pytest.fixture(autouse=True)
++def _hash():
++    init_none_hash(sha256)
++
++
++# ---------------------------------------------------------------- config
++def test_defaults_reproduce_continuum():
++    c = ContinuumConfig()
++    assert (c.queue, c.pin_release, c.hold_cost) == ("job_fcfs", "on_idle", "paper")
++    assert (c.pressure_pivot, c.pressure_floor) == (0.8, 1.0)
++
++
++def test_parsing():
++    c = ContinuumConfig.from_additional_config({"continuum": {
++        "ttl": "cost", "profile": "/p.json", "queue": "fcfs",
++        "pin_release": "before_preempt", "hold_cost": "pressure",
++        "pressure_pivot": 0.7, "pressure_floor": 0.5}})
++    assert (c.queue, c.pin_release, c.hold_cost) == ("fcfs", "before_preempt", "pressure")
++    assert (c.pressure_pivot, c.pressure_floor) == (0.7, 0.5)
++    # queue and pin_release also apply to the static rule.
++    c = ContinuumConfig.from_additional_config(
++        {"continuum": {"static_ttl": 0, "queue": "fcfs"}})
++    assert (c.ttl, c.static_ttl, c.queue) == ("static", 0.0, "fcfs")
++
++
++@pytest.mark.parametrize("bad", [
++    {"queue": "lifo"},
++    {"pin_release": "never"},
++    {"hold_cost": "memory"},
++    {"pressure_pivot": 0},
++    {"pressure_pivot": 1},
++    {"pressure_pivot": "half"},
++    {"pressure_floor": 0},
++    {"pressure_floor": -1},
++])
++def test_rejects(bad):
++    with pytest.raises(ValueError):
++        ContinuumConfig.from_additional_config({"continuum": bad})
++
++
++# ------------------------------------------------- pressure holding cost
++def test_pressure_rate():
++    r = PressureHoldingCostRate(lambda: 0.0, pivot=0.5)  # floor 1
++    assert r.rate(0.5) == pytest.approx(1.0)
++    assert r.rate(0.8) == pytest.approx(4.0)   # odds 4
++    assert r.rate(0.9) == pytest.approx(9.0)
++    assert r.rate(0.2) == 1.0                  # floor: never above the paper's TTL
++    assert r.rate(1.0) == pytest.approx(99.0)  # clamped at 0.99
++    assert r.rate(-0.1) == 1.0
++    r = PressureHoldingCostRate(lambda: 0.0, pivot=0.75, floor=0.1)
++    assert r.rate(0.75) == pytest.approx(1.0)
++    assert r.rate(0.5) == pytest.approx(1 / 3)  # odds 1 / odds 3
++    assert r.rate(0.0) == 0.1
++    r = PressureHoldingCostRate(lambda: 0.0)  # default pivot 0.8
++    assert r.rate(0.8) == pytest.approx(1.0)
++    assert r.rate(0.9) == pytest.approx(2.25)
++    assert r.rate(0.6) == 1.0
++
++
++def test_pressure_rate_reads_usage_per_call():
++    usage = [0.5]
++    r = PressureHoldingCostRate(lambda: usage[0], pivot=0.5)
++    req = make_req("t0", list(range(64)), "job0")
++    assert r(req) == pytest.approx(1.0) and r.last_usage == 0.5
++    usage[0] = 0.9
++    assert r(req) == pytest.approx(9.0) and r.last_usage == 0.9
++
++
++def test_pressure_needs_kv_usage(tmp_path):
++    prof = write_profile(tmp_path / "p.json", b=0.1)
++    cfg = ContinuumConfig(ttl="cost", profile=str(prof), hold_cost="pressure")
++    with pytest.raises(ValueError):
++        build_cost_terms(cfg)
++    _, hold = build_cost_terms(cfg, lambda: 0.5)
++    assert isinstance(hold, PressureHoldingCostRate)
++    _, hold = build_cost_terms(ContinuumConfig(ttl="cost", profile=str(prof)))
++    assert not isinstance(hold, PressureHoldingCostRate)
++
++
++def test_pressure_shortens_ttl_when_cache_is_full():
++    """Same history and benefit: at the pivot the TTL is the paper's; with a
++    full cache the holding cost rises and the TTL drops."""
++    cfg = ContinuumConfig(ttl="cost", profile="unused", hold_cost="pressure")
++    usage = [0.5]
++    r = make_req("t0", list(range(64)), "job0")
++    ttls = []
++    for u in (0.5, 0.2, 0.9):
++        usage[0] = u
++        pol = CostTTLPolicy(cfg, recompute_cost=lambda req: 6.0,
++                            holding_cost_rate=PressureHoldingCostRate(
++                                lambda: usage[0], pivot=0.5))
++        fill(pol, "ls", [1.0] * 60 + [3.0] * 60)
++        d = ToolCallEstimator(config=cfg, cost_policy=pol).decide_ttl(r)
++        assert d.kv_usage == u
++        ttls.append(d.ttl)
++    # u=0.5, rate 1: 6 - 3 = 3 beats 3 - 1 = 2. u=0.2: floor 1, same.
++    # u=0.9, rate 9: 6*0.5 - 9 < 0 and 6 - 27 < 0, so don't pin.
++    assert ttls == [3.0, 3.0, 0.0]
++
++
++def test_pressure_in_scheduler_records_usage(tmp_path):
++    s = cost_scheduler(tmp_path, b=0.1, hold_cost="pressure")
++    fill(s.tool_call_estimator.cost_policy, "ls", [0.5] * (K + 1))
++    s.add_request(make_req("t0", list(range(64)), "job0", func="ls"))
++    run_to_completion(s)
++    (pin,) = events(s, "job0", "pinned_time")
++    hold = s.tool_call_estimator.cost_policy.holding_cost_rate
++    assert 0 < pin["kv_usage"] < 1  # t0's own blocks are still allocated
++    assert pin["hold_rate"] == pytest.approx(hold.rate(pin["kv_usage"]))
++
++
++def test_paper_hold_cost_records_no_usage(tmp_path):
++    s = cost_scheduler(tmp_path, b=0.1)
++    fill(s.tool_call_estimator.cost_policy, "ls", [0.5] * (K + 1))
++    s.add_request(make_req("t0", list(range(64)), "job0", func="ls"))
++    run_to_completion(s)
++    (pin,) = events(s, "job0", "pinned_time")
++    assert "kv_usage" not in pin and pin["hold_rate"] == 1.0
++
++
++# ------------------------------------------------------ queue ("pin only")
++def test_default_queue_is_continuum():
++    s = continuum()
++    assert isinstance(s.waiting, ContinuumRequestQueue)
++
++
++def test_pin_only_uses_stock_queue_and_still_pins():
++    s = continuum(max_num_seqs=1,
++                  additional_config={"continuum": {"queue": "fcfs"}})
++    assert type(s.waiting) is FCFSRequestQueue
++    assert type(s.kv_holding_waiting) is FCFSRequestQueue
++    s.add_request(make_req("b0", list(range(64)), "jobB"))
++    run_to_completion(s)
++    assert [r.request_id for r, _ in s.pinned_requests] == ["b0"]  # still pins
++    s.add_request(make_req("busy", list(range(900, 964)), "jobZ", max_tokens=3))
++    step(s)  # occupy the only slot
++    s.add_request(make_req("a0", list(range(300, 364)), "jobA"))
++    s.add_request(make_req("b1", list(range(64)) + [5] * 16, "jobB"))
++    # Stock FCFS: a0 arrived first, so it goes first although jobB is pinned
++    # (Continuum's queue would pick b1; test_waiting_order_prefers_pinned_jobs).
++    assert s.waiting.peek_request().request_id == "a0"
++    run_to_completion(s)
++    assert s.requests == {}
++
++
++# ------------------------------------------- release pins before preempting
++def _pinned_and_three_running(**cfg):
++    s = continuum(additional_config={"continuum": cfg} if cfg else None)
++    s.add_request(make_req("p0", list(range(64)), "pinned"))
++    run_to_completion(s)
++    assert len(s.pinned_requests) == 1
++    s.job_first_arrival.update({"a": 1.0, "b": 2.0, "c": 3.0})
++    ra, rb, rc = (make_req(x, [i] * 16, x) for i, x in enumerate("abc", 1))
++    s.running = [ra, rb, rc]
++    return s
++
++
++def test_on_idle_preempts_running_while_pins_hold_memory():
++    """Continuum's default: with 2+ running, the pin stays and the running
++    request of the latest job (c) is preempted."""
++    s = _pinned_and_three_running()
++    assert s._continuum_preemption_victim().request_id == "c"
++    assert len(s.pinned_requests) == 1
++
++
++def test_before_preempt_releases_pin_first():
++    s = _pinned_and_three_running(pin_release="before_preempt")
++    pool = s.kv_cache_manager.block_pool
++    free_before = pool.get_num_free_blocks()
++    assert s._continuum_preemption_victim() is None  # released, retry
++    assert s.pinned_requests == []
++    assert pool.get_num_free_blocks() > free_before
++    # No pins left: back to Continuum's victim.
++    assert s._continuum_preemption_victim().request_id == "c"
++
++
++def test_before_preempt_end_to_end():
++    """Smoke test: with pins holding most of a tiny cache, everything still
++    finishes (no deadlock). The release itself is tested directly above."""
++    s = continuum(num_blocks=10, max_num_batched_tokens=256, max_model_len=256,
++                  additional_config={"continuum": {"pin_release": "before_preempt"}})
++    for j in range(2):
++        s.add_request(make_req(f"p{j}", list(range(j * 1000, j * 1000 + 64)),
++                               f"pinned{j}"))
++        run_to_completion(s)
++    assert len(s.pinned_requests) == 2
++    s.add_request(make_req("x", list(range(5000, 5064)), "x", last=True, max_tokens=20))
++    s.add_request(make_req("y", list(range(6000, 6064)), "y", last=True, max_tokens=20))
++    run_to_completion(s, max_steps=200)
++    assert s.requests == {}
+diff --git a/tests/v1/core/test_continuum_cost_ttl.py b/tests/v1/core/test_continuum_cost_ttl.py
+new file mode 100644
+index 000000000..192f169b1
+--- /dev/null
++++ b/tests/v1/core/test_continuum_cost_ttl.py
+@@ -0,0 +1,573 @@
++# SPDX-License-Identifier: Apache-2.0
++# SPDX-FileCopyrightText: Copyright contributors to the vLLM project
++"""Continuum's TTL rules (team10): static (public code) and cost (paper Eq. 2)."""
++
++import json
++import math
++import random
++import time
++
++import numpy as np
++import pytest
++
++from vllm.utils.hashing import sha256
++from vllm.v1.core.estimate_with_func import (
++    ContinuumConfig,
++    load_tool_history,
++    CostTTLPolicy,
++    DurationHistory,
++    MemoryfulnessEstimator,
++    QuadraticPrefillCost,
++    SlidingMean,
++    ToolCallEstimator,
++    best_ttl,
++)
++from vllm.v1.core.kv_cache_utils import init_none_hash
++
++from .test_continuum_scheduler import BS, continuum, make_req, run_to_completion, step
++from .utils import create_scheduler
++
++K = 100  # paper's cold-start threshold (default min_records)
++
++
++@pytest.fixture(autouse=True)
++def _hash():
++    init_none_hash(sha256)
++
++
++def write_profile(path, a=0.0, b=0.0, c=0.0, overhead=0.02, fit=True):
++    """A profile_prefill.py-style JSON whose cold curve is exactly
++    overhead + a + b*L + c*L^2."""
++    cold = [
++        {"tokens": L, "times": [], "cached_tokens": [0],
++         "median": overhead + a + b * L + c * L * L}
++        for L in (256, 512, 768, 1024, 1280)
++    ]
++    data = {
++        "date": "2026-11-22T00:00:00", "host": "test",
++        "server": {"model": "facebook/opt-125m", "block_size": BS},
++        "overhead": {"tokens": 16, "times": [], "median": overhead},
++        "cold": cold, "warm": [],
++        "cold_fit_net_of_overhead": (
++            {"a": a, "b": b, "c": c, "residuals": [], "max_abs_residual": 0.0,
++             "max_rel_residual": 0.0} if fit else None),
++    }
++    path.write_text(json.dumps(data))
++    return path
++
++
++def cost_scheduler(tmp_path, b=0.1, **cfg):
++    """Continuum scheduler with the cost rule. Prefill-Reload = b * L; the
++    requests below finish with L = 65 tokens (64 prompt + 1 output)."""
++    prof = write_profile(tmp_path / "prefill_profile.json", b=b)
++    return continuum(additional_config={
++        "continuum": {"ttl": "cost", "profile": str(prof), **cfg}})
++
++
++def events(s, job, key):
++    return [e for e in s.continuum_recorder.job_id_to_history.get(job, []) if key in e]
++
++
++# ---------------------------------------------------------------- config
++def test_config_defaults():
++    for ac in ({}, {"other": 1}, None, "not-a-dict"):
++        c = ContinuumConfig.from_additional_config(ac)
++        assert c == ContinuumConfig()
++    c = ContinuumConfig()
++    assert (c.ttl, c.static_ttl, c.default_ttl) == ("static", 2.0, 2.0)
++    assert c.min_records == K
++    assert (c.global_fallback, c.queue_delay, c.eta, c.eta_prior) == (
++        True, "evicted", "online", 1.0)
++    assert c.max_ttl is None and c.profile is None
++
++
++def test_config_parsing():
++    c = ContinuumConfig.from_additional_config({"continuum": {
++        "ttl": "cost", "profile": "/p.json", "min_records": 5, "eta": 0.5,
++        "queue_delay": 3, "max_ttl": 30, "default_ttl": "exp1",
++        "global_fallback": False, "max_history": 0}})
++    assert c.ttl == "cost" and c.profile == "/p.json" and c.min_records == 5
++    assert c.eta == 0.5 and c.queue_delay == 3.0 and isinstance(c.queue_delay, float)
++    assert c.max_ttl == 30.0 and c.default_ttl == "exp1" and not c.global_fallback
++    assert ContinuumConfig.from_additional_config(
++        {"continuum": {"static_ttl": 5}}).static_ttl == 5.0
++
++
++@pytest.mark.parametrize("bad", [
++    {"ttl": "dynamic"},
++    {"tll": "cost"},                      # typo: unknown key
++    {"ttl": "cost"},                      # cost rule needs a profile
++    {"static_ttl": -1},
++    {"static_ttl": True},
++    {"eta": 1.5},
++    {"eta": "offline"},
++    {"queue_delay": "some"},
++    {"global_fallback": "yes"},
++    {"min_records": 2.5},
++    {"max_history": 50},                  # must exceed min_records (100)
++    {"max_ttl": 0},
++])
++def test_config_rejects(bad):
++    with pytest.raises(ValueError):
++        ContinuumConfig.from_additional_config({"continuum": bad})
++
++
++def test_other_policies_ignore_continuum_config():
++    """fcfs never reads additional_config['continuum'] (even an invalid one)."""
++    s = create_scheduler(enable_prefix_caching=True, block_size=BS,
++                         additional_config={"continuum": {"ttl": "cost",
++                                                          "profile": "/missing"}})
++    assert s.tool_call_estimator is None
++    s.add_request(make_req("a", list(range(64)), "job0"))
++    run_to_completion(s)
++    assert s.pinned_requests == []
++
++
++def test_cost_rule_loads_profile_at_startup(tmp_path):
++    (tmp_path / "bad.json").write_text("{not json")
++    (tmp_path / "list.json").write_text("[1, 2]")
++    (tmp_path / "nofit.json").write_text(json.dumps({"cold": []}))  # no overhead
++    for name in ("missing.json", "bad.json", "list.json", "nofit.json"):
++        with pytest.raises(ValueError, match="continuum.profile"):
++            continuum(additional_config={"continuum": {
++                "ttl": "cost", "profile": str(tmp_path / name)}})
++    s = cost_scheduler(tmp_path, b=0.25)
++    pol = s.tool_call_estimator.cost_policy
++    assert isinstance(pol, CostTTLPolicy)
++    assert pol.recompute_cost.seconds(100) == pytest.approx(25.0)
++
++
++def test_static_rule_needs_no_profile(tmp_path):
++    """profile is only required and loaded for ttl='cost'."""
++    s = continuum(additional_config={"continuum": {
++        "ttl": "static", "profile": str(tmp_path / "missing.json")}})
++    assert s.tool_call_estimator.cost_policy is None
++
++
++# ---------------------------------------------------------- static rule
++def test_static_is_default_and_unchanged():
++    s = continuum()
++    est = s.tool_call_estimator
++    assert est.cost_policy is None and est.config == ContinuumConfig()
++    s.add_request(make_req("t0", list(range(64)), "job0"))
++    run_to_completion(s)
++    (pin,) = events(s, "job0", "pinned_time")
++    assert pin["ttl"] == 2.0 and pin["ttl_rule"] == "static"
++    assert pin["ttl_source"] == "no_history"
++
++
++def test_static_ttl_sweep():
++    s = continuum(additional_config={"continuum": {"static_ttl": 5.0}})
++    s.tool_call_estimator.func_call_to_exec_time["make"] = 3.0
++    s.add_request(make_req("t0", list(range(64)), "job0", func="make"))
++    t = time.time()
++    run_to_completion(s)
++    ((_, end),) = s.pinned_requests
++    assert end - t == pytest.approx(5.0, abs=0.5)
++    # The default 2 s TTL doesn't pin a tool whose mean latency is 3 s.
++    s = continuum()
++    s.tool_call_estimator.func_call_to_exec_time["make"] = 3.0
++    s.add_request(make_req("t0", list(range(64)), "job0", func="make"))
++    run_to_completion(s)
++    assert s.pinned_requests == []
++    (np_,) = events(s, "job0", "not_pinned_time")
++    assert np_["ttl"] == 0.0 and np_["mean_latency"] == 3.0
++
++
++# --------------------------------------------------------- the argmax
++def naive_best_ttl(ds, benefit, hold=1.0, cap=None):
++    n = len(ds)
++    cands = {0.0} | {d for d in ds if cap is None or d <= cap}
++
++    def score(t):
++        return sum(d <= t for d in ds) / n * benefit - hold * t
++
++    return max(sorted(cands), key=lambda t: (score(t), -t))
++
++
++def test_best_ttl_short_tool_large_recompute():
++    ds = sorted(0.1 + 0.8 * i / 100 for i in range(101))  # all < 1 s
++    tau, p = best_ttl(ds, benefit=6.5)
++    assert tau == ds[-1] and p == 1.0  # covers every observed duration
++
++
++def test_best_ttl_long_tool_small_recompute():
++    ds = sorted(100.0 + i for i in range(101))
++    assert best_ttl(ds, benefit=0.05) == (0.0, 0.0)
++
++
++def test_best_ttl_bimodal_and_edges():
++    ds = sorted([0.5] * 50 + [60.0] * 50)
++    assert best_ttl(ds, benefit=3.0) == (0.5, 0.5)   # 1.5-0.5 > 0 > 3-60
++    assert best_ttl(ds, benefit=0.9) == (0.0, 0.0)   # 0.45-0.5 < 0
++    assert best_ttl(ds, benefit=200.0) == (60.0, 1.0)
++    assert best_ttl(ds, benefit=200.0, max_ttl=10.0) == (0.5, 0.5)
++    assert best_ttl([], benefit=5.0) == (0.0, 0.0)
++    assert best_ttl(ds, benefit=-1.0) == (0.0, 0.0)
++    # Halving the holding cost rate doubles the break-even point.
++    assert best_ttl(ds, benefit=0.9, hold_rate=0.5) == (0.5, 0.5)
++
++
++def test_best_ttl_matches_brute_force():
++    rng = random.Random(0)
++    for _ in range(300):
++        n = rng.randint(1, 60)
++        ds = sorted(max(0.0, round(rng.expovariate(1 / rng.choice([0.3, 2, 20])), 1))
++                    for _ in range(n))
++        benefit = rng.choice([0.0, 0.1, 1.0, 5.0, 50.0]) * rng.random()
++        hold = rng.choice([1.0, 0.3, 2.0])
++        cap = rng.choice([None, None, 1.0, 5.0])
++        tau, p = best_ttl(ds, benefit, hold, cap)
++        assert tau == naive_best_ttl(ds, benefit, hold, cap), (ds, benefit, hold, cap)
++        assert p == sum(d <= tau for d in ds) / n
++
++
++def test_duration_history_window():
++    h = DurationHistory(max_size=5)
++    for v in [5, 1, 9, 3, 7, 2, 8, 6, 4, 10]:
++        h.add(v)
++    assert h.sorted == [2, 4, 6, 8, 10] and h.count == 10 and len(h) == 5
++    h = DurationHistory()
++    h.add(-0.1)  # clock jitter: clamp at 0
++    assert h.sorted == [0.0]
++
++
++# --------------------------------------------------- cost rule, end to end
++def fill(pol, func, durations):
++    for d in durations:
++        pol.record_duration(func, d)
++
++
++def test_cost_pins_short_tool_with_large_recompute(tmp_path):
++    s = cost_scheduler(tmp_path, b=0.1)  # Prefill-Reload(65 tokens) = 6.5 s
++    pol = s.tool_call_estimator.cost_policy
++    ds = [0.1 + 0.8 * i / K for i in range(K + 1)]  # 101 records, all < 1 s
++    fill(pol, "ls", ds)
++    s.add_request(make_req("t0", list(range(64)), "job0", func="ls"))
++    t = time.time()
++    run_to_completion(s)
++    ((req, end),) = s.pinned_requests
++    (pin,) = events(s, "job0", "pinned_time")
++    assert pin["ttl"] == pytest.approx(max(ds)) and pin["ttl_source"] == "tool"
++    assert end - t == pytest.approx(max(ds), abs=0.5)
++    assert pin["num_tokens"] == 65 and pin["prefill_reload"] == pytest.approx(6.5)
++    assert pin["queue_delay"] == 0.0 and pin["eta"] == 1.0  # T starts at 0; prior
++    assert pin["benefit"] == pytest.approx(6.5) and pin["p_within_ttl"] == 1.0
++    assert pin["hold_rate"] == 1.0 and pin["num_records"] == K + 1
++
++
++def test_cost_skips_long_tool_with_small_recompute(tmp_path):
++    s = cost_scheduler(tmp_path, b=1e-6)  # Prefill-Reload = 65 us
++    fill(s.tool_call_estimator.cost_policy, "pytest", [100.0 + i for i in range(K + 1)])
++    s.add_request(make_req("t0", list(range(64)), "job0", func="pytest"))
++    run_to_completion(s)
++    assert s.pinned_requests == []
++    (np_,) = events(s, "job0", "not_pinned_time")
++    assert np_["ttl"] == 0.0 and np_["ttl_rule"] == "cost"
++    assert np_["ttl_source"] == "tool" and np_["p_within_ttl"] == 0.0
++
++
++def test_cost_cold_start_uses_default(tmp_path):
++    s = cost_scheduler(tmp_path, b=1e-6)
++    fill(s.tool_call_estimator.cost_policy, "pytest", [100.0] * K)  # |S| = K
++    s.add_request(make_req("t0", list(range(64)), "job0", func="pytest"))
++    run_to_completion(s)
++    (pin,) = events(s, "job0", "pinned_time")
++    assert pin["ttl"] == 2.0 and pin["ttl_source"] == "default"
++
++
++def test_cost_global_fallback(tmp_path):
++    s = cost_scheduler(tmp_path, b=0.1)
++    fill(s.tool_call_estimator.cost_policy, "ls", [0.5] * (K + 1))
++    s.add_request(make_req("t0", list(range(64)), "job0", func="git"))  # new tool
++    run_to_completion(s)
++    (pin,) = events(s, "job0", "pinned_time")
++    assert pin["ttl"] == 0.5 and pin["ttl_source"] == "global"
++
++    s = cost_scheduler(tmp_path, b=0.1, global_fallback=False)
++    fill(s.tool_call_estimator.cost_policy, "ls", [0.5] * (K + 1))
++    s.add_request(make_req("t0", list(range(64)), "job0", func="git"))
++    run_to_completion(s)
++    (pin,) = events(s, "job0", "pinned_time")
++    assert pin["ttl"] == 2.0 and pin["ttl_source"] == "default"
++
++
++def test_cost_default_exp1_and_max_ttl(tmp_path):
++    s = cost_scheduler(tmp_path, b=0.1, default_ttl="exp1")
++    s.add_request(make_req("t0", list(range(64)), "job0"))
++    run_to_completion(s)
++    (pin,) = events(s, "job0", "pinned_time")
++    assert pin["ttl"] == pytest.approx(math.log(6.5))  # tau* = ln(T + PR)
++
++    s = cost_scheduler(tmp_path, b=0.001, default_ttl="exp1")  # PR < 1 s
++    s.add_request(make_req("t0", list(range(64)), "job0"))
++    run_to_completion(s)
++    assert s.pinned_requests == []
++
++    s = cost_scheduler(tmp_path, b=0.1, max_ttl=1.0)
++    s.add_request(make_req("t0", list(range(64)), "job0"))
++    run_to_completion(s)
++    assert events(s, "job0", "pinned_time")[0]["ttl"] == 1.0  # default capped
++    fill(s.tool_call_estimator.cost_policy, "ls", [0.5] * K + [3.0] * K)
++    s.add_request(make_req("t1", list(range(500, 564)), "job1"))
++    run_to_completion(s)
++    assert events(s, "job1", "pinned_time")[0]["ttl"] == 0.5  # 3.0 is above the cap
++
++
++def test_cost_learns_durations_from_requests(tmp_path):
++    s = cost_scheduler(tmp_path)
++    pol = s.tool_call_estimator.cost_policy
++    prompt = list(range(64))
++    s.add_request(make_req("t0", prompt, "job0", func="ls"))
++    run_to_completion(s)
++    s.add_request(make_req("t1", prompt + [7] * 16, "job0", func="", last=False))
++    run_to_completion(s)
++    s.add_request(make_req("t2", prompt + [7] * 32, "job0", func="ls", last=True))
++    # Job-less requests are never recorded.
++    s.add_request(make_req("x0", [3] * 32, None, func="ls"))
++    run_to_completion(s)
++    s.add_request(make_req("x1", [3] * 48, None, func="ls"))
++    run_to_completion(s)
++    assert pol.tool_durations["ls"].count == 1        # t0 -> t1
++    assert pol.all_durations.count == 1               # t1 had no tool call
++    assert 0.0 <= pol.tool_durations["ls"].sorted[0] < 5.0
++
++
++# --------------------------------------------------------------- T (queue)
++def test_queue_delay_samples_evicted_returns_only(tmp_path):
++    s = cost_scheduler(tmp_path)
++    pol = s.tool_call_estimator.cost_policy
++    assert s.tool_call_estimator.measures_queue_delay
++    # job a: first turn calls no tool, so it is not pinned.
++    s.add_request(make_req("a0", list(range(64)), "a", func=""))
++    run_to_completion(s)
++    assert len(pol.queue_delays) == 0        # first turns are not samples
++    s.add_request(make_req("a1", list(range(64)) + [1] * 16, "a"))
++    step(s)
++    assert len(pol.queue_delays) == 1        # returned with its cache dropped
++    run_to_completion(s)
++    # job b: first turn pinned (cold-start default), so its return is no sample.
++    s.add_request(make_req("b0", list(range(300, 364)), "b"))
++    run_to_completion(s)
++    assert any(r.job_id == "b" for r, _ in s.pinned_requests)
++    s.add_request(make_req("b1", list(range(300, 364)) + [2] * 16, "b"))
++    run_to_completion(s)
++    assert len(pol.queue_delays) == 1
++    assert 0.0 <= pol.queue_delay < 5.0
++    assert s.tool_call_estimator._waiting_since == {}
++
++
++def test_queue_delay_modes(tmp_path):
++    s = cost_scheduler(tmp_path, queue_delay="all")
++    pol = s.tool_call_estimator.cost_policy
++    for i in range(3):
++        s.add_request(make_req(f"r{i}", list(range(i * 100, i * 100 + 64)), f"j{i}"))
++    run_to_completion(s)
++    assert len(pol.queue_delays) == 3
++
++    s = cost_scheduler(tmp_path, b=0.1, queue_delay=3.0, eta=0.5)
++    pol = s.tool_call_estimator.cost_policy
++    assert not s.tool_call_estimator.measures_queue_delay
++    s.add_request(make_req("t0", list(range(64)), "job0"))
++    run_to_completion(s)
++    (pin,) = events(s, "job0", "pinned_time")
++    assert pin["queue_delay"] == 3.0 and pin["eta"] == 0.5
++    assert pin["benefit"] == pytest.approx(3.0 * 0.5 + 6.5)
++    assert len(pol.queue_delays) == 0
++
++
++def test_sliding_mean():
++    m = SlidingMean(3)
++    assert m.mean == 0.0  # paper: T initialized to zero
++    for v in (1, 2, 3, 10):
++        m.add(v)
++    assert m.mean == pytest.approx(5.0)
++
++
++# ------------------------------------------------------------------- eta
++def brute_eta(lengths):
++    ks = [k for N in lengths for k in range(N)]
++    rem = [N - k for N in lengths for k in range(N)]
++    return -float(np.corrcoef(ks, rem)[0, 1])
++
++
++def test_memoryfulness():
++    m = MemoryfulnessEstimator()
++    assert m.eta() is None
++    for _ in range(5):
++        m.add_job(1)
++    assert m.eta() is None  # every request has k = 0
++    m = MemoryfulnessEstimator()
++    for _ in range(4):
++        m.add_job(7)
++    assert m.eta() == pytest.approx(1.0)  # fixed length: fully memoryful
++    rng = random.Random(1)
++    lengths = [rng.randint(1, 40) for _ in range(200)]
++    m = MemoryfulnessEstimator()
++    for N in lengths:
++        m.add_job(N)
++    assert m.eta() == pytest.approx(brute_eta(lengths))
++    # Geometric lengths (memoryless): eta ~ 0. Exact geometric proportions
++    # for p = 1/2, truncated at 14 requests.
++    m = MemoryfulnessEstimator()
++    for N in range(1, 15):
++        for _ in range(2 ** (14 - N)):
++            m.add_job(N)
++    assert abs(m.eta()) < 0.05
++
++
++def test_eta_online_from_requests(tmp_path):
++    s = cost_scheduler(tmp_path, eta_min_jobs=2, eta_prior=0.25)
++    pol = s.tool_call_estimator.cost_policy
++    for j in range(2):
++        for t in range(3):
++            assert pol.eta == 0.25  # prior until 2 jobs have finished
++            s.add_request(make_req(f"j{j}t{t}", [j] * 16 + [t] * 16, f"job{j}",
++                                   last=(t == 2)))
++    assert pol.memoryfulness.num_jobs == 2
++    assert pol.eta == pytest.approx(1.0)  # both jobs had 3 requests
++    assert pol._job_requests == {}
++
++
++# -------------------------------------------------------------- profile
++def test_profile_stored_fit_and_refit(tmp_path):
++    a, b, c = 0.003, 2e-5, 1e-9
++    stored = QuadraticPrefillCost.from_profile(
++        str(write_profile(tmp_path / "s.json", a=a, b=b, c=c)))
++    assert (stored.a, stored.b, stored.c) == (a, b, c)
++    assert "stored" in stored.source
++    refit = QuadraticPrefillCost.from_profile(
++        str(write_profile(tmp_path / "r.json", a=a, b=b, c=c, fit=False)))
++    assert "refit" in refit.source
++    for L in (0, 1000, 8000):
++        assert refit.seconds(L) == pytest.approx(stored.seconds(L), rel=1e-6, abs=1e-9)
++    assert stored.seconds(8000) == pytest.approx(a + b * 8000 + c * 8000 ** 2)
++    neg = QuadraticPrefillCost(-0.01, 0.0, 0.0)
++    assert neg.seconds(100) == 0.0  # clamped
++
++
++def test_profile_too_few_points(tmp_path):
++    p = tmp_path / "p.json"
++    p.write_text(json.dumps({"overhead": {"median": 0.01},
++                             "cold": [{"tokens": 256, "median": 0.05}],
++                             "cold_fit_net_of_overhead": None}))
++    with pytest.raises(ValueError):
++        QuadraticPrefillCost.from_profile(str(p))
++
++
++def test_cost_terms_are_replaceable():
++    """A different recompute / holding cost plugs in without touching the rule."""
++    cfg = ContinuumConfig(ttl="cost", profile="unused")
++    r = make_req("t0", list(range(64)), "job0")
++    ttls = []
++    for rate in (1.0, 2.0):
++        pol = CostTTLPolicy(cfg, recompute_cost=lambda req: 6.0,
++                            holding_cost_rate=lambda req, h=rate: h)
++        fill(pol, "ls", [1.0] * 60 + [3.0] * 60)
++        est = ToolCallEstimator(config=cfg, cost_policy=pol)
++        d = est.decide_ttl(r)
++        assert (d.benefit, d.hold_rate, d.source) == (6.0, rate, "tool")
++        assert est.set_up_pin(r) == d.ttl
++        ttls.append(d.ttl)
++    # rate 1: 6*1 - 3 = 3 beats 6*0.5 - 1 = 2; rate 2: 6*0.5 - 2 = 1 beats 6 - 6 = 0.
++    assert ttls == [3.0, 1.0]
++
++
++# -------------------------------------------------------------- recorder
++def test_recorder_includes_ttl(tmp_path, monkeypatch):
++    monkeypatch.setenv("RUN_OUTPUT_DIR", str(tmp_path))
++    s = cost_scheduler(tmp_path, b=0.1)
++    s.add_request(make_req("t0", list(range(64)), "job0"))
++    run_to_completion(s)
++    s.add_request(make_req("u0", list(range(400, 464)), "job1", func=""))
++    run_to_completion(s)
++    s.shutdown()
++    hist = json.loads((tmp_path / "scheduler_timestamps").read_text())
++    (pin,) = [e for e in hist["job0"] if "pinned_time" in e]
++    assert pin["ttl"] == 2.0 and pin["ttl_rule"] == "cost"
++    assert pin["ttl_source"] == "default" and pin["tool"] == "ls"
++    (np_,) = [e for e in hist["job1"] if "not_pinned_time" in e]
++    assert np_["ttl"] == 0.0 and np_["ttl_source"] == "no_tool"
++
++
++# ------------------------------------------------------- history preload
++def write_history(path, tools):
++    path.write_text(json.dumps({"source": "test trace", "tools": tools}))
++    return str(path)
++
++
++def test_history_preload_static(tmp_path):
++    h = write_history(tmp_path / "h.json", {
++        "pytest": [30.0, 40.0], "ls": [0.5, 1.0], "null": [5.0], "": [6.0],
++        "empty": []})
++    s = continuum(additional_config={"continuum": {"history": h}})
++    est = s.tool_call_estimator
++    assert est.cost_policy is None
++    assert est.func_call_to_exec_time == {"pytest": 35.0, "ls": 0.75}
++    assert est.preload_summary["samples"] == 4 and est.preload_summary["tools"] == 2
++    assert est.preload_summary["skipped_no_tool_samples"] == 2
++    # pytest's preloaded mean (35 s) is above the 2 s TTL: not pinned.
++    s.add_request(make_req("p0", list(range(64)), "jobP", func="pytest"))
++    run_to_completion(s)
++    assert s.pinned_requests == []
++    s.add_request(make_req("t0", list(range(300, 364)), "job0", func="ls"))
++    run_to_completion(s)
++    (pin,) = events(s, "job0", "pinned_time")
++    assert pin["ttl"] == 2.0 and pin["ttl_source"] == "mean_latency"
++    assert pin["mean_latency"] == 0.75
++    # Live observations are added on top of the preload.
++    s.add_request(make_req("t1", list(range(300, 364)) + [7] * 16, "job0"))
++    assert len(est.record_func_call_to_exec_time["ls"]) == 3
++
++
++def test_history_preload_cost(tmp_path):
++    h = write_history(tmp_path / "h.json", {
++        "ls": [0.5] * (K + 1), "git": [0.2] * 10, "null": [1.0] * 50})
++    s = cost_scheduler(tmp_path, b=0.1, history=h)
++    pol = s.tool_call_estimator.cost_policy
++    assert pol.tool_durations["ls"].count == K + 1
++    assert pol.all_durations.count == K + 11  # no-tool samples skipped
++    assert s.tool_call_estimator.func_call_to_exec_time["git"] == pytest.approx(0.2)
++    # No cold start: ls decides from its own preloaded records ...
++    s.add_request(make_req("t0", list(range(64)), "job0", func="ls"))
++    run_to_completion(s)
++    (pin,) = events(s, "job0", "pinned_time")
++    assert (pin["ttl"], pin["ttl_source"]) == (0.5, "tool")
++    # ... and git (<= K records) from all tools' records.
++    s.add_request(make_req("g0", list(range(300, 364)), "job1", func="git"))
++    run_to_completion(s)
++    (pin,) = events(s, "job1", "pinned_time")
++    assert (pin["ttl"], pin["ttl_source"]) == (0.5, "global")
++    s.add_request(make_req("t1", list(range(64)) + [7] * 16, "job0"))
++    assert pol.tool_durations["ls"].count == K + 2  # live sample appended
++
++
++@pytest.mark.parametrize("content", [
++    None,                                      # file missing
++    "{not json",
++    json.dumps([1, 2]),
++    json.dumps({"ls": [1.0]}),                 # no "tools"
++    json.dumps({"tools": {"ls": 1.0}}),        # not a list
++    json.dumps({"tools": {"ls": [1.0, -0.5]}}),
++    json.dumps({"tools": {"ls": ["1.0"]}}),
++])
++def test_history_preload_rejects(tmp_path, content):
++    path = tmp_path / "h.json"
++    if content is not None:
++        path.write_text(content)
++    with pytest.raises(ValueError, match="continuum.history"):
++        load_tool_history(str(path))
++    with pytest.raises(ValueError, match="continuum.history"):
++        continuum(additional_config={"continuum": {"history": str(path)}})
++
++
++def test_meta_file_records_preload_and_config(tmp_path, monkeypatch):
++    monkeypatch.setenv("RUN_OUTPUT_DIR", str(tmp_path))
++    h = write_history(tmp_path / "h.json", {"ls": [0.5] * 3})
++    s = cost_scheduler(tmp_path, b=0.1, history=h, min_records=2)
++    s.shutdown()
++    meta = json.loads((tmp_path / "continuum_meta.json").read_text())
++    assert meta["config"]["ttl"] == "cost" and meta["config"]["min_records"] == 2
++    assert meta["history_preload"]["samples"] == 3
++    assert meta["history_preload"]["samples_per_tool"] == {"ls": 3}
++    assert meta["prefill_reload_fit"]["b"] == pytest.approx(0.1)
+diff --git a/tests/v1/core/test_continuum_scheduler.py b/tests/v1/core/test_continuum_scheduler.py
+new file mode 100644
+index 000000000..0d530cdd5
+--- /dev/null
++++ b/tests/v1/core/test_continuum_scheduler.py
+@@ -0,0 +1,237 @@
++# SPDX-License-Identifier: Apache-2.0
++# SPDX-FileCopyrightText: Copyright contributors to the vLLM project
++"""Continuum scheduling policy (team10 port of vllm-continuum @ 316a587)."""
++
++import pytest
++
++from vllm.sampling_params import SamplingParams
++from vllm.utils.hashing import sha256
++from vllm.v1.core.kv_cache_utils import get_request_block_hasher, init_none_hash
++from vllm.v1.core.sched.request_queue import SchedulingPolicy
++from vllm.v1.outputs import ModelRunnerOutput
++from vllm.v1.request import Request
++
++from .utils import EOS_TOKEN_ID, create_scheduler
++
++BS = 16
++
++
++@pytest.fixture(autouse=True)
++def _hash():
++    init_none_hash(sha256)
++
++
++def make_req(rid, prompt, job, func="ls", last=False, max_tokens=1, extra=True):
++    sp = SamplingParams(
++        max_tokens=max_tokens,
++        ignore_eos=True,
++        extra_args=(
++            {"job_id": job, "this_func_call": func, "is_last_step": last}
++            if extra
++            else None
++        ),
++    )
++    sp.update_from_generation_config({}, EOS_TOKEN_ID)
++    return Request(
++        request_id=rid,
++        prompt_token_ids=prompt,
++        sampling_params=sp,
++        pooling_params=None,
++        block_hasher=get_request_block_hasher(BS, sha256),
++    )
++
++
++def step(scheduler, token=7):
++    """One schedule + model step; every scheduled request samples `token`."""
++    out = scheduler.schedule()
++    ids = list(out.num_scheduled_tokens)
++    scheduler.update_from_output(
++        out,
++        ModelRunnerOutput(
++            req_ids=ids,
++            req_id_to_index={r: i for i, r in enumerate(ids)},
++            sampled_token_ids=[[token] for _ in ids],
++            logprobs=None,
++            prompt_logprobs_dict={},
++            pooler_output=[],
++        ),
++    )
++    return out
++
++
++def run_to_completion(scheduler, max_steps=50):
++    for _ in range(max_steps):
++        if not scheduler.has_unfinished_requests():
++            return
++        step(scheduler)
++    raise AssertionError("requests did not finish")
++
++
++def continuum(**kw):
++    kw.setdefault("enable_prefix_caching", True)
++    kw.setdefault("block_size", BS)
++    return create_scheduler(scheduling_policy="continuum", **kw)
++
++
++def test_request_fields_from_extra_args():
++    r = make_req("a", [1] * 32, "job0", func="git", last=True)
++    assert (r.job_id, r.this_func_call, r.is_last_step) == ("job0", "git", True)
++    r = make_req("b", [1] * 32, None, extra=False)
++    assert r.job_id is None and r.this_func_call is None
++
++
++def test_fcfs_unchanged():
++    s = create_scheduler(enable_prefix_caching=True, block_size=BS)
++    assert s.tool_call_estimator is None
++    s.add_request(make_req("a", list(range(64)), "job0"))
++    run_to_completion(s)
++    assert s.pinned_requests == []
++    assert s.kv_cache_manager.block_pool.get_num_free_blocks() == (
++        s.kv_cache_manager.block_pool.num_gpu_blocks - 1  # null block
++    )
++
++
++def test_pin_holds_blocks_and_next_turn_hits_cache():
++    s = continuum()
++    assert s.policy == SchedulingPolicy.CONTINUUM
++    pool = s.kv_cache_manager.block_pool
++    total_free = pool.num_gpu_blocks - 1
++
++    prompt = list(range(64))
++    s.add_request(make_req("t0", prompt, "job0", func="ls"))
++    run_to_completion(s)
++    # Finished, but pinned: its blocks are still held (not on the free queue).
++    assert [r.request_id for r, _ in s.pinned_requests] == ["t0"]
++    assert "t0" not in s.requests
++    assert pool.get_num_free_blocks() < total_free
++
++    # Next turn of the same job extends the prompt: full prefix hit.
++    s.add_request(make_req("t1", prompt + [7] + list(range(100, 131)), "job0",
++                           last=True))
++    out = s.schedule()
++    assert out.scheduled_new_reqs[0].num_computed_tokens == 64
++    s.update_from_output(out, ModelRunnerOutput(
++        req_ids=["t1"], req_id_to_index={"t1": 0}, sampled_token_ids=[[7]],
++        logprobs=None, prompt_logprobs_dict={}, pooler_output=[]))
++    run_to_completion(s)
++    # t1 finished: t0's pin was released; t1 is the last step, so not pinned.
++    assert s.pinned_requests == []
++    assert pool.get_num_free_blocks() == total_free
++
++
++@pytest.mark.parametrize("func,last", [("", False), (None, False), ("ls", True)])
++def test_no_pin(func, last):
++    """No tool call ("" or unparseable output) or the job's last step: no pin."""
++    s = continuum()
++    s.add_request(make_req("t0", list(range(64)), "job0", func=func, last=last))
++    run_to_completion(s)
++    assert s.pinned_requests == []
++
++
++def test_slow_tool_is_not_pinned():
++    s = continuum()
++    s.tool_call_estimator.func_call_to_exec_time["pytest"] = 30.0
++    s.add_request(make_req("t0", list(range(64)), "job0", func="pytest"))
++    run_to_completion(s)
++    assert s.pinned_requests == []
++
++
++def test_ttl_expiry_unpins():
++    s = continuum()
++    pool = s.kv_cache_manager.block_pool
++    s.add_request(make_req("t0", list(range(64)), "job0"))
++    run_to_completion(s)
++    (req, _), = s.pinned_requests
++    s.pinned_requests[0] = (req, 0.0)  # expired
++    s.schedule()
++    assert s.pinned_requests == []
++    assert pool.get_num_free_blocks() == pool.num_gpu_blocks - 1
++
++
++def test_ttl_expiry_waits_for_waiting_turn():
++    """An expired pin is kept while the job's next turn is still waiting."""
++    s = continuum(max_num_seqs=1)
++    s.add_request(make_req("t0", list(range(64)), "job0"))
++    run_to_completion(s)
++    s.add_request(make_req("x", list(range(500, 564)), "other", max_tokens=5))
++    step(s)  # "x" running, takes the only slot
++    s.add_request(make_req("t1", list(range(64)) + [9] * 16, "job0"))
++    (req, _), = s.pinned_requests
++    s.pinned_requests[0] = (req, 0.0)  # TTL expired
++    step(s)  # t1 waits (max_num_seqs=1): pin stays despite TTL
++    assert [r.request_id for r, _ in s.pinned_requests] == ["t0"]
++
++
++def test_waiting_order_prefers_pinned_jobs():
++    s = continuum(max_num_seqs=1)
++    s.add_request(make_req("b0", list(range(64)), "jobB"))
++    run_to_completion(s)  # jobB pinned
++    s.add_request(make_req("busy", list(range(900, 964)), "jobZ", max_tokens=3))
++    step(s)  # occupy the only slot
++    s.add_request(make_req("a0", list(range(300, 364)), "jobA"))  # new job
++    s.add_request(make_req("b1", list(range(64)) + [5] * 16, "jobB"))
++    # jobA's request arrived first, but jobB is pinned: b1 goes first.
++    assert s.waiting.peek_request().request_id == "b1"
++
++
++def test_waiting_order_job_fcfs():
++    s = continuum()
++    s.job_first_arrival.update({"old": 1.0, "new": 2.0})
++    r_new = make_req("n", [1] * 16, "new")
++    r_old = make_req("o", [2] * 16, "old")
++    s.waiting.add_request(r_new)
++    s.waiting.add_request(r_old)
++    assert s.waiting.peek_request() is r_old
++    assert s.waiting.pop_request() is r_old
++    assert s.waiting.pop_request() is r_new
++
++
++def test_reset_prefix_cache_releases_pins():
++    s = continuum()
++    s.add_request(make_req("t0", list(range(64)), "job0"))
++    run_to_completion(s)
++    assert s.pinned_requests
++    assert s.reset_prefix_cache()
++    assert s.pinned_requests == []
++
++
++def test_memory_pressure_unpins_before_preempting():
++    """With one running request and no free blocks, Continuum releases a pin
++    instead of preempting (original pop_running_request_based_on_last_step)."""
++    # 10 blocks: 1 null + 9 usable; each request below needs 4 blocks.
++    s = continuum(num_blocks=10, max_num_batched_tokens=256, max_model_len=256)
++    for j in range(2):
++        s.add_request(make_req(f"p{j}", list(range(j * 1000, j * 1000 + 64)),
++                               f"pinned{j}"))
++        run_to_completion(s)
++    assert len(s.pinned_requests) == 2  # 8 blocks pinned, 1 free
++    s.add_request(make_req("big", list(range(5000, 5064)), "big", last=True))
++    run_to_completion(s)
++    assert s.requests == {}
++    assert len(s.pinned_requests) <= 1
++
++
++def test_preemption_victim_is_latest_job_not_last_step():
++    s = continuum()
++    s.job_first_arrival.update({"a": 1.0, "b": 2.0, "c": 3.0})
++    ra = make_req("a", [1] * 16, "a")
++    rb = make_req("b", [2] * 16, "b")
++    rc = make_req("c", [3] * 16, "c", last=True)
++    s.running = [ra, rb, rc]
++    # c arrived last but is on its last step, so b is chosen.
++    assert s._continuum_preemption_victim() is rb
++    rb.is_last_step = True
++    ra.is_last_step = True
++    assert s._continuum_preemption_victim() is rc
++
++
++def test_recorder_writes_timeline(tmp_path, monkeypatch):
++    monkeypatch.setenv("RUN_OUTPUT_DIR", str(tmp_path))
++    s = continuum()
++    s.add_request(make_req("t0", list(range(64)), "job0"))
++    run_to_completion(s)
++    s.shutdown()
++    import json
++    hist = json.loads((tmp_path / "scheduler_timestamps").read_text())
++    events = [k for e in hist["job0"] for k in e]
++    assert "Request_arrival_time" in events and "pinned_time" in events
+diff --git a/tests/v1/core/test_continuum_unified.py b/tests/v1/core/test_continuum_unified.py
+new file mode 100644
+index 000000000..c284eaf71
+--- /dev/null
++++ b/tests/v1/core/test_continuum_unified.py
+@@ -0,0 +1,43 @@
++import json
++import math
++import pytest
++from vllm.utils.hashing import sha256
++from vllm.v1.core.kv_cache_utils import init_none_hash
++from .test_continuum_scheduler import continuum, make_req, run_to_completion
++
++
++@pytest.fixture(autouse=True)
++def hashes():
++    init_none_hash(sha256)
++
++
++@pytest.mark.parametrize("policy", ["always_hold", "cost_release"])
++def test_paused(policy):
++    s = continuum(additional_config={"continuum": {"ttl": policy, "prefill_tps": 5000}})
++    s.add_request(make_req("a", list(range(64)), "j", func=""))
++    run_to_completion(s)
++    assert len(s.pinned_requests) == 1 and math.isinf(s.pinned_requests[0][1])
++    assert bool(s.pick_pin_to_release()) == (policy == "cost_release")
++    assert s.pick_pin_to_release("j") is None
++    s.add_request(make_req("b", list(range(72)), "j", last=True))
++    assert s.pick_pin_to_release() is None
++    run_to_completion(s)
++    assert not s.pinned_requests
++
++
++@pytest.mark.parametrize("batch", ["zero", "now", "ema", "dist"])
++def test_table(batch, tmp_path):
++    path = tmp_path / "cost.json"
++    path.write_text(json.dumps({"L":[64], "B":[0,1,2], "cost":[[2,3,6]]}))
++    s = continuum(additional_config={"continuum": {"ttl":"table", "profile":str(path), "batch":batch}})
++    ct = s.tool_call_estimator.cost_ttl
++    s.add_request(make_req("a", list(range(64)), "j"))
++    run_to_completion(s)
++    assert len(s.pinned_requests) == 1
++    s.add_request(make_req("b", list(range(72)), "j", last=True))
++    run_to_completion(s)
++    assert not s.pinned_requests
++    assert ct.stats()["pins_scored"] == 1
++    ct.b_hist = {0:1,2:1}
++    assert ct.reload_cost(64,2)[1] == {"zero":2,"now":6,"ema":3,"dist":4}[batch]
++
+diff --git a/tests/v1/core/utils.py b/tests/v1/core/utils.py
+index 7eb26ae7f..9e2cada13 100644
+--- a/tests/v1/core/utils.py
++++ b/tests/v1/core/utils.py
+@@ -93,6 +93,7 @@ def create_scheduler(
+     scheduler_cls: type[Scheduler] | None = None,
+     lora_config: LoRAConfig | None = None,
+     speculative_config: SpeculativeConfig | None = None,
++    additional_config: dict | None = None,
+ ) -> Scheduler | AsyncScheduler:
+     """Create scheduler under test.
+ 
+@@ -224,6 +225,7 @@ def create_scheduler(
+         observability_config=ObservabilityConfig(
+             per_request_spec_decode_metrics=per_request_spec_decode_metrics,
+         ),
++        additional_config=additional_config or {},
+     )
+     if kv_cache_spec is None:
+         kv_cache_spec = FullAttentionSpec(
+diff --git a/vllm/config/scheduler.py b/vllm/config/scheduler.py
+index 5ad38c0a4..c74c37d03 100644
+--- a/vllm/config/scheduler.py
++++ b/vllm/config/scheduler.py
+@@ -18,7 +18,7 @@ if TYPE_CHECKING:
+ logger = init_logger(__name__)
+ 
+ RunnerType = Literal["generate", "pooling", "draft"]
+-SchedulerPolicy = Literal["fcfs", "priority"]
++SchedulerPolicy = Literal["fcfs", "priority", "continuum"]
+ 
+ 
+ @config
+@@ -162,7 +162,12 @@ class SchedulerConfig:
+     - "fcfs" means first come first served, i.e. requests are handled in order 
+       of arrival.
+     - "priority" means requests are handled based on given priority (lower
+-      value means earlier handling) and time of arrival deciding any ties)."""
++      value means earlier handling) and time of arrival deciding any ties).
++    - "continuum" pins a finished agent turn's KV cache for a TTL while its
++      tool call runs and schedules agents (job_id) first-come-first-served
++      (Continuum, arXiv:2511.02230; see vllm/v1/core/estimate_with_func.py).
++      The TTL rule is set with --additional-config '{"continuum": {...}}'
++      (default: the public code's static 2 s TTL; see CONTINUUM_PORT.md)."""
+ 
+     disable_chunked_mm_input: bool = False
+     """If set to true and chunked prefill is enabled, we do not want to
+diff --git a/vllm/entrypoints/openai/chat_completion/protocol.py b/vllm/entrypoints/openai/chat_completion/protocol.py
+index ca9e8a01a..4a01c263b 100644
+--- a/vllm/entrypoints/openai/chat_completion/protocol.py
++++ b/vllm/entrypoints/openai/chat_completion/protocol.py
+@@ -560,6 +560,26 @@ class ChatCompletionRequest(OpenAIBaseModel):
+         ),
+     )
+ 
++    # Continuum (team10): agent job metadata for --scheduling-policy continuum.
++    job_id: str | None = Field(
++        default=None,
++        description="Agent session id; requests with the same job_id are "
++        "turns of one agent (Continuum KV-cache pinning).",
++    )
++    is_last_step: bool | None = Field(
++        default=None,
++        description="True on an agent's final turn (its KV cache is not pinned).",
++    )
++    this_func_call: str | None = Field(
++        default=None,
++        description="Tool the agent calls after this turn (Continuum TTL key); "
++        "'' = no tool call. If unset, it is parsed from the model output.",
++    )
++    last_func_call: str | None = Field(
++        default=None,
++        description="Tool the agent called before this turn (informational).",
++    )
++
+     # --8<-- [end:chat-completion-extra-params]
+ 
+     @model_validator(mode="before")
+@@ -789,6 +809,10 @@ class ChatCompletionRequest(OpenAIBaseModel):
+         if self.ec_transfer_params:
+             # Pass in ec_transfer_params via extra_args
+             extra_args["ec_transfer_params"] = self.ec_transfer_params
++        # Continuum (team10): pass agent job metadata to the scheduler.
++        for key in ("job_id", "is_last_step", "this_func_call", "last_func_call"):
++            if (value := getattr(self, key)) is not None:
++                extra_args[key] = value
+         return SamplingParams.from_optional(
+             n=self.n,
+             **sampling_params,
+diff --git a/vllm/entrypoints/openai/completion/protocol.py b/vllm/entrypoints/openai/completion/protocol.py
+index c2f6bb50b..0866640cd 100644
+--- a/vllm/entrypoints/openai/completion/protocol.py
++++ b/vllm/entrypoints/openai/completion/protocol.py
+@@ -294,6 +294,26 @@ class CompletionRequest(OpenAIBaseModel):
+         ),
+     )
+ 
++    # Continuum (team10): agent job metadata for --scheduling-policy continuum.
++    job_id: str | None = Field(
++        default=None,
++        description="Agent session id; requests with the same job_id are "
++        "turns of one agent (Continuum KV-cache pinning).",
++    )
++    is_last_step: bool | None = Field(
++        default=None,
++        description="True on an agent's final turn (its KV cache is not pinned).",
++    )
++    this_func_call: str | None = Field(
++        default=None,
++        description="Tool the agent calls after this turn (Continuum TTL key); "
++        "'' = no tool call. If unset, it is parsed from the model output.",
++    )
++    last_func_call: str | None = Field(
++        default=None,
++        description="Tool the agent called before this turn (informational).",
++    )
++
+     # --8<-- [end:completion-extra-params]
+ 
+     def build_tok_params(self, model_config: ModelConfig) -> TokenizeParams:
+@@ -404,6 +424,10 @@ class CompletionRequest(OpenAIBaseModel):
+         if self.ec_transfer_params:
+             # Pass in ec_transfer_params via extra_args
+             extra_args["ec_transfer_params"] = self.ec_transfer_params
++        # Continuum (team10): pass agent job metadata to the scheduler.
++        for key in ("job_id", "is_last_step", "this_func_call", "last_func_call"):
++            if (value := getattr(self, key)) is not None:
++                extra_args[key] = value
+         return SamplingParams.from_optional(
+             n=self.n,
+             **sampling_params,
+diff --git a/vllm/v1/core/estimate_with_func.py b/vllm/v1/core/estimate_with_func.py
+new file mode 100644
+index 000000000..839df8494
+--- /dev/null
++++ b/vllm/v1/core/estimate_with_func.py
+@@ -0,0 +1,1199 @@
++# SPDX-License-Identifier: Apache-2.0
++# SPDX-FileCopyrightText: Copyright contributors to the vLLM project
++"""Continuum (arXiv:2511.02230): tool-call TTL estimation and timeline recording.
++
++Ported from github.com/Hanchenli/vllm-continuum @ 316a587 (vLLM v0.10.2) to this
++vLLM version. These changes are marked "team10" below:
++  - A client-supplied ``this_func_call`` takes precedence over parsing the
++    model output ("" = no tool call this turn, i.e. no pin). A trace replayer
++    generates filler output, so without this Continuum would never pin.
++  - Bookkeeping tolerates out-of-order events (e.g. a job's next request
++    arriving before the previous one finished, or aborted requests) instead
++    of raising KeyError / AssertionError inside the engine core.
++  - The tokenizer is loaded lazily from the model config, only if a request
++    without a client-supplied tool name finishes.
++  - The TTL rule can be chosen with ``additional_config["continuum"]``
++    (``ContinuumConfig``). "static" (the default) is the public code's fixed
++    2 s rule, unchanged. "cost" is the paper's cost-based rule (Eq. 2,
++    ``CostTTLPolicy``). CONTINUUM_PORT.md documents how each part of the
++    paper was interpreted.
++"""
++
++import bisect
++import dataclasses
++import json
++import math
++import os
++import re
++import statistics
++import time
++from collections import deque
++from collections.abc import Callable, Mapping, Sequence
++from dataclasses import dataclass, fields
++from typing import Any
++
++from vllm.logger import init_logger
++from vllm.v1.request import Request
++
++logger = init_logger(__name__)
++
++FIXED_THRESHOLD_CONTINUUM = 2.0  # seconds
++
++TTL_RULES = ("static", "cost", "always_hold", "cost_release", "table")
++QUEUE_DELAY_SAMPLES = ("evicted", "all")
++QUEUE_ORDERS = ("job_fcfs", "fcfs")
++HOLD_COSTS = ("paper", "pressure")
++PIN_RELEASES = ("on_idle", "before_preempt")
++
++
++# --------------------------------------------------------------------------
++# Configuration (team10)
++# --------------------------------------------------------------------------
++def _is_number(v: Any) -> bool:
++    return (isinstance(v, (int, float)) and not isinstance(v, bool)
++            and math.isfinite(v))
++
++
++def _seconds(key: str, v: Any, positive: bool = False) -> float:
++    if not _is_number(v) or v < 0 or (positive and v == 0):
++        kind = "positive" if positive else "non-negative"
++        raise ValueError(
++            f"continuum.{key} must be a {kind} number of seconds, got {v!r}")
++    return float(v)
++
++
++def _count(key: str, v: Any, minimum: int) -> int:
++    if isinstance(v, bool) or not isinstance(v, int) or v < minimum:
++        raise ValueError(
++            f"continuum.{key} must be an integer >= {minimum}, got {v!r}")
++    return v
++
++
++def _correlation_value(key: str, v: Any) -> float:
++    if not _is_number(v) or not -1.0 <= v <= 1.0:
++        raise ValueError(
++            f"continuum.{key} must be a number in [-1, 1] (eta is minus a "
++            f"correlation), got {v!r}")
++    return float(v)
++
++
++def _choice(key: str, v: Any, choices: tuple[str, ...]) -> str:
++    if v not in choices:
++        raise ValueError(f"continuum.{key} must be one of {choices}, got {v!r}")
++    return v
++
++
++_STATIC_KEYS = ("ttl", "static_ttl", "history", "queue", "pin_release")
++
++
++@dataclass(frozen=True)
++class ContinuumConfig:
++    """Continuum settings, from ``--additional-config '{"continuum": {...}}'``.
++
++    Only read under ``--scheduling-policy continuum``. With no "continuum"
++    key, the defaults reproduce the public code (the static rule). The
++    cost-rule defaults follow the paper where it gives a value; where it
++    doesn't, CONTINUUM_PORT.md says what we chose and why.
++    """
++
++    batch: str = "zero"
++    halflife: float = 20.0
++    kappa: float = 1.0
++    prefill_tps: float = 5800.0
++    ttl: str = "static"
++    """"static": the public code's rule. "cost": paper Eq. 2."""
++    static_ttl: float = FIXED_THRESHOLD_CONTINUUM
++    """Static rule: pin for this many seconds, unless the tool's mean
++    latency is longer than that."""
++    profile: str | None = None
++    """Cost rule (required): prefill_profile.json from
++    bench/scripts/profile_prefill.py, used for Prefill-Reload(r)."""
++    default_ttl: float | str = FIXED_THRESHOLD_CONTINUUM
++    """Cost rule: T_default in seconds, used while there are too few records.
++    "exp1" uses the paper's derivation instead (the optimum when durations
++    are Exp(mean 1 s) and eta = 1, i.e. ln(T + Prefill-Reload))."""
++    min_records: int = 100
++    """Cost rule: K. A history is used only once it has more than K records."""
++    global_fallback: bool = True
++    """Cost rule: a tool with <= K records uses all tools' records (paper).
++    False: it uses T_default."""
++    queue_delay: str | float = "evicted"
++    """Cost rule: T. Either a fixed value in seconds, or which requests to
++    sample: "evicted" means a job's later turn whose previous turn's KV
++    cache is not pinned when it gets scheduled; "all" means every request."""
++    queue_delay_window: int = 100
++    """Cost rule: T is the mean of the last this-many samples."""
++    eta: str | float = "online"
++    """Cost rule: eta. "online" estimates -Corr(k, N-k) from jobs whose last
++    step has arrived. A number fixes eta."""
++    eta_prior: float = 1.0
++    """Cost rule: eta used until the online estimate exists (paper's
++    cold-start assumption is eta = 1)."""
++    eta_min_jobs: int = 10
++    """Cost rule: the online eta is used once this many jobs have finished."""
++    max_ttl: float | None = None
++    """Cost rule: optional upper bound on the TTL in seconds (the paper has
++    none)."""
++    max_history: int = 10000
++    """Cost rule: keep only the most recent N durations per tool (and N for
++    the all-tools history). 0 means keep everything."""
++    history: str | None = None
++    """Both rules: JSON file {"tools": {"<tool>": [seconds, ...]}} of tool
++    durations loaded at startup, so a run starts with warm statistics
++    (``load_tool_history``)."""
++    queue: str = "job_fcfs"
++    """Both rules (team10 ablation): waiting-queue order. "job_fcfs" is
++    Continuum's (jobs with a pinned cache first, then by the job's first
++    arrival). "fcfs" is vLLM's stock queue, so pins are the only change
++    ("pin only"); preemption still picks Continuum's victim."""
++    pin_release: str = "on_idle"
++    """Both rules (team10): when memory runs out for a running request.
++    "on_idle" is Continuum's: a pin is released only if at most one request
++    is running, otherwise a running request is preempted. "before_preempt"
++    releases pins (latest-ending first) before preempting anything."""
++    hold_cost: str = "paper"
++    """Cost rule (team10): holding cost per second. "paper" is 1 (Eq. 2).
++    "pressure" grows with KV-cache usage u at the decision:
++    max(pressure_floor, odds(u) / odds(pressure_pivot)), odds(u) = u/(1-u)."""
++    pressure_pivot: float = 0.8
++    """Cost rule, hold_cost "pressure": usage at which the rate is 1. 0.8:
++    in experiment 2 the cache was a median 82-93% full at 16 agents, so a
++    pivot of 0.5 would price almost every loaded decision at ~7x (= no pin,
++    the same as static_ttl 0)."""
++    pressure_floor: float = 1.0
++    """Cost rule, hold_cost "pressure": lowest rate. 1 (default) never holds
++    longer than the paper's rule; below 1 holds longer when memory is free."""
++
++    @classmethod
++    def from_additional_config(cls, additional_config: Any) -> "ContinuumConfig":
++        raw = (additional_config.get("continuum")
++               if isinstance(additional_config, Mapping) else None)
++        if raw is None:
++            return cls()
++        if not isinstance(raw, Mapping):
++            raise ValueError(
++                "additional_config['continuum'] must be a JSON object, got "
++                f"{raw!r}")
++        known = [f.name for f in fields(cls)]
++        unknown = sorted(set(raw) - set(known))
++        if unknown:
++            raise ValueError(
++                f"Unknown additional_config['continuum'] key(s) {unknown}; "
++                f"valid keys: {known}")
++        d = cls()
++
++        ttl = raw.get("ttl", d.ttl)
++        if ttl not in TTL_RULES:
++            raise ValueError(f"continuum.ttl must be one of {TTL_RULES}, got {ttl!r}")
++        profile = raw.get("profile", d.profile)
++        if profile is not None and not isinstance(profile, str):
++            raise ValueError(f"continuum.profile must be a path, got {profile!r}")
++        history = raw.get("history", d.history)
++        if history is not None and not isinstance(history, str):
++            raise ValueError(f"continuum.history must be a path, got {history!r}")
++        default_ttl = raw.get("default_ttl", d.default_ttl)
++        if default_ttl != "exp1":
++            default_ttl = _seconds("default_ttl", default_ttl)
++        global_fallback = raw.get("global_fallback", d.global_fallback)
++        if not isinstance(global_fallback, bool):
++            raise ValueError(
++                "continuum.global_fallback must be true/false, got "
++                f"{global_fallback!r}")
++        queue_delay = raw.get("queue_delay", d.queue_delay)
++        if isinstance(queue_delay, str):
++            if queue_delay not in QUEUE_DELAY_SAMPLES:
++                raise ValueError(
++                    f"continuum.queue_delay must be one of {QUEUE_DELAY_SAMPLES} "
++                    f"or a number of seconds, got {queue_delay!r}")
++        else:
++            queue_delay = _seconds("queue_delay", queue_delay)
++        eta = raw.get("eta", d.eta)
++        if eta != "online":
++            eta = _correlation_value("eta", eta)
++        max_ttl = raw.get("max_ttl", d.max_ttl)
++        if max_ttl is not None:
++            max_ttl = _seconds("max_ttl", max_ttl, positive=True)
++        pivot = raw.get("pressure_pivot", d.pressure_pivot)
++        if not _is_number(pivot) or not 0 < pivot < 1:
++            raise ValueError(
++                f"continuum.pressure_pivot must be a number in (0, 1), got {pivot!r}")
++        floor = raw.get("pressure_floor", d.pressure_floor)
++        if not _is_number(floor) or floor <= 0:
++            raise ValueError(
++                f"continuum.pressure_floor must be a positive number, got {floor!r}")
++
++        if ttl == "table" and not profile:
++            raise ValueError("table TTL requires a cost table in profile")
++        if ttl == "cost_release" and "prefill_tps" not in raw:
++            raise ValueError("cost_release requires device-specific prefill_tps")
++        cfg = cls(
++            batch=_choice("batch", raw.get("batch", d.batch), ("zero", "now", "ema", "dist")),
++            halflife=_seconds("halflife", raw.get("halflife", d.halflife), positive=True),
++            kappa=_seconds("kappa", raw.get("kappa", d.kappa)),
++            prefill_tps=_seconds("prefill_tps", raw.get("prefill_tps", d.prefill_tps), positive=True),
++            ttl=ttl,
++            static_ttl=_seconds("static_ttl", raw.get("static_ttl", d.static_ttl)),
++            profile=profile,
++            default_ttl=default_ttl,
++            min_records=_count("min_records", raw.get("min_records", d.min_records), 0),
++            global_fallback=global_fallback,
++            queue_delay=queue_delay,
++            queue_delay_window=_count(
++                "queue_delay_window",
++                raw.get("queue_delay_window", d.queue_delay_window), 1),
++            eta=eta,
++            eta_prior=_correlation_value(
++                "eta_prior", raw.get("eta_prior", d.eta_prior)),
++            eta_min_jobs=_count(
++                "eta_min_jobs", raw.get("eta_min_jobs", d.eta_min_jobs), 1),
++            max_ttl=max_ttl,
++            max_history=_count(
++                "max_history", raw.get("max_history", d.max_history), 0),
++            history=history,
++            queue=_choice("queue", raw.get("queue", d.queue), QUEUE_ORDERS),
++            pin_release=_choice(
++                "pin_release", raw.get("pin_release", d.pin_release), PIN_RELEASES),
++            hold_cost=_choice(
++                "hold_cost", raw.get("hold_cost", d.hold_cost), HOLD_COSTS),
++            pressure_pivot=float(pivot),
++            pressure_floor=float(floor),
++        )
++        if cfg.max_history and cfg.max_history <= cfg.min_records:
++            raise ValueError(
++                f"continuum.max_history ({cfg.max_history}) must be 0 (unbounded) "
++                f"or larger than min_records ({cfg.min_records})")
++        if cfg.ttl == "cost" and cfg.profile is None:
++            raise ValueError(
++                "continuum.ttl='cost' needs continuum.profile: a "
++                "prefill_profile.json from bench/scripts/profile_prefill.py "
++                "(Prefill-Reload(r))")
++        if cfg.ttl == "static":
++            ignored = sorted(set(raw) - set(_STATIC_KEYS))
++            if ignored:
++                logger.warning(
++                    "Continuum: ttl='static', so %s are ignored", ignored)
++        elif "static_ttl" in raw:
++            logger.warning("Continuum: ttl='cost', so static_ttl is ignored")
++        return cfg
++
++
++# --------------------------------------------------------------------------
++# Cost terms of the cost rule (team10). These two functions are the places
++# to change for a hardware-aware variant; the rule itself stays the same.
++# --------------------------------------------------------------------------
++RecomputeCost = Callable[[Request], float]
++"""Prefill-Reload(r): seconds needed to rebuild r's KV cache if it is not
++kept until r's job sends its next request."""
++
++HoldingCostRate = Callable[[Request], float]
++"""Cost(tau, r) / tau, in the same units as Benefit(r). Must be > 0."""
++
++
++def paper_holding_cost_rate(request: Request) -> float:
++    """The paper's holding cost. Eq. 1 has Cost(tau, r) = MemUsage(r)/M * tau.
++    Benefit(r) carries the same MemUsage(r)/M factor, so Eq. 2 divides it out
++    and is left with -tau, which is a rate of 1."""
++    return 1.0
++
++
++KVUsage = Callable[[], float]
++"""Fraction of KV-cache blocks in use right now (pinned caches included)."""
++
++
++class PressureHoldingCostRate:
++    """team10: a holding cost that sees how full the KV cache is.
++
++    The paper's rate of 1 prices a held block the same whether the cache is
++    empty or full. Here the rate is the odds of a block being in use,
++    u / (1 - u), scaled to 1 at ``pivot``: holding is cheap while blocks are
++    free and grows without bound as the cache fills (u is clamped at 0.99).
++    ``floor`` bounds it below (1 = never hold longer than the paper's rule).
++    The usage of the last call is kept for the decision record."""
++
++    MAX_USAGE = 0.99
++
++    def __init__(self, kv_usage: KVUsage, pivot: float = 0.8,
++                 floor: float = 1.0) -> None:
++        if not 0 < pivot < 1:
++            raise ValueError(f"pivot must be in (0, 1), got {pivot!r}")
++        if not floor > 0:
++            raise ValueError(f"floor must be > 0, got {floor!r}")
++        self.kv_usage = kv_usage
++        self.pivot = pivot
++        self.floor = floor
++        self.last_usage: float | None = None
++
++    def rate(self, usage: float) -> float:
++        u = min(max(float(usage), 0.0), self.MAX_USAGE)
++        odds = u / (1.0 - u)
++        return max(self.floor, odds / (self.pivot / (1.0 - self.pivot)))
++
++    def __call__(self, request: Request) -> float:
++        self.last_usage = float(self.kv_usage())
++        return self.rate(self.last_usage)
++
++
++class QuadraticPrefillCost:
++    """Prefill-Reload(r) as the paper models it: a quadratic fit of cold
++    prefill time against context length, t(L) = a + b*L + c*L^2 (seconds).
++
++    It is evaluated at L = r.num_tokens (prompt + generated tokens): the
++    context r's next turn starts from, and the KV cache a pin keeps. If the
++    cache is missed, those L tokens are prefilled again, while the next
++    turn's new tokens are prefilled either way. Under a quadratic model, the
++    extra time is t(L) minus the intercept, whatever the number of new tokens
++    (see CONTINUUM_PORT.md). The intercept of the net-of-overhead fit is kept,
++    following the paper's "full prefill time"; it is a few milliseconds.
++    The value is clamped at 0.
++    """
++
++    def __init__(self, a: float, b: float, c: float, source: str = "") -> None:
++        for name, v in (("a", a), ("b", b), ("c", c)):
++            if not _is_number(v):
++                raise ValueError(f"prefill fit coefficient {name} is not finite: {v!r}")
++        self.a, self.b, self.c = float(a), float(b), float(c)
++        self.source = source
++
++    @classmethod
++    def from_profile(cls, path: str) -> "QuadraticPrefillCost":
++        """Load a profile_prefill.py JSON. It uses the stored
++        ``cold_fit_net_of_overhead`` coefficients. If they are missing, it
++        refits from the ``cold`` points net of ``overhead.median`` with the
++        same least-squares quadratic the profiler uses. Any problem with the
++        file raises ValueError, so the server fails at startup."""
++        try:
++            return cls._from_profile(path)
++        except (OSError, ValueError, KeyError, TypeError) as e:
++            raise ValueError(
++                f"continuum.profile {path!r} is not a usable prefill profile "
++                f"(output of bench/scripts/profile_prefill.py): "
++                f"{type(e).__name__}: {e}") from e
++
++    @classmethod
++    def _from_profile(cls, path: str) -> "QuadraticPrefillCost":
++        with open(path) as f:
++            data = json.load(f)
++        if not isinstance(data, Mapping):
++            raise ValueError("not a JSON object")
++        fit = data.get("cold_fit_net_of_overhead")
++        if isinstance(fit, Mapping) and all(_is_number(fit.get(k)) for k in "abc"):
++            a, b, c = (float(fit[k]) for k in "abc")
++            how = "stored cold_fit_net_of_overhead"
++        else:
++            import numpy as np
++
++            overhead = float(data["overhead"]["median"])
++            points = data.get("cold") or []
++            xs = [float(p["tokens"]) for p in points]
++            ys = [max(float(p["median"]) - overhead, 0.0) for p in points]
++            if len(set(xs)) < 3:
++                raise ValueError(
++                    "no cold_fit_net_of_overhead and fewer than 3 distinct "
++                    "cold points to fit a quadratic")
++            c, b, a = (float(v) for v in np.polyfit(xs, ys, 2))
++            how = f"refit from {len(xs)} cold points"
++        server = data.get("server") or {}
++        source = (f"{path} ({how}; model={server.get('model')}, "
++                  f"host={data.get('host')}, date={data.get('date')})")
++        return cls(a, b, c, source=source)
++
++    def seconds(self, num_tokens: int) -> float:
++        L = float(num_tokens)
++        return max(0.0, self.a + self.b * L + self.c * L * L)
++
++    def __call__(self, request: Request) -> float:
++        return self.seconds(request.num_tokens)
++
++
++def build_cost_terms(
++    config: ContinuumConfig, kv_usage: KVUsage | None = None,
++) -> tuple[RecomputeCost, HoldingCostRate]:
++    """The cost rule's recompute cost and holding cost. A hardware-aware
++    variant (for example, recompute cost from the measured TPU step curve
++    instead of the quadratic) would be chosen here from a new config key.
++    ``hold_cost: "pressure"`` needs ``kv_usage`` (the scheduler passes it)."""
++    assert config.profile is not None
++    recompute = QuadraticPrefillCost.from_profile(config.profile)
++    logger.info(
++        "Continuum cost TTL: Prefill-Reload(L) = %.4g + %.4g*L + %.4g*L^2 s from %s",
++        recompute.a, recompute.b, recompute.c, recompute.source)
++    if config.hold_cost == "pressure":
++        if kv_usage is None:
++            raise ValueError(
++                "continuum.hold_cost='pressure' needs the KV-cache usage "
++                "(kv_usage); only the scheduler can provide it")
++        logger.info(
++            "Continuum cost TTL: holding cost = max(%g, odds(KV usage) / "
++            "odds(%g))", config.pressure_floor, config.pressure_pivot)
++        return recompute, PressureHoldingCostRate(
++            kv_usage, config.pressure_pivot, config.pressure_floor)
++    return recompute, paper_holding_cost_rate
++
++
++# --------------------------------------------------------------------------
++# History preload (team10)
++# --------------------------------------------------------------------------
++NO_TOOL_KEYS = ("null", "")
++"""History-file keys for turns without a tool call. They are skipped: such
++turns are never pinned, so their durations affect no decision in either rule
++(and the cost rule doesn't record them live either)."""
++
++
++def load_tool_history(path: str) -> tuple[dict[str, list[float]], int]:
++    """Read ``{"tools": {"<tool>": [seconds, ...], ...}}``. Tool names must
++    match ``this_func_call`` exactly. Each list is taken in chronological
++    order (this matters only when ``max_history`` drops the oldest). Other
++    top-level keys are ignored. Returns (tool -> durations, number of
++    no-tool samples skipped). Any problem raises ValueError."""
++    try:
++        with open(path) as f:
++            data = json.load(f)
++    except (OSError, ValueError) as e:
++        raise ValueError(
++            f"continuum.history {path!r} cannot be read: "
++            f"{type(e).__name__}: {e}") from e
++    tools = data.get("tools") if isinstance(data, Mapping) else None
++    if not isinstance(tools, Mapping):
++        raise ValueError(
++            f'continuum.history {path!r} must be a JSON object with a "tools" '
++            'object: {"tools": {"<tool>": [seconds, ...]}}')
++    out: dict[str, list[float]] = {}
++    skipped = 0
++    for name, durations in tools.items():
++        if not isinstance(durations, list) or not all(
++                _is_number(d) and d >= 0 for d in durations):
++            raise ValueError(
++                f"continuum.history {path!r}: tools[{name!r}] must be a list of "
++                "non-negative numbers of seconds")
++        if name in NO_TOOL_KEYS:
++            skipped += len(durations)
++            continue
++        if durations:
++            out[name] = [float(d) for d in durations]
++    return out, skipped
++
++
++# --------------------------------------------------------------------------
++# Statistics the cost rule uses (team10)
++# --------------------------------------------------------------------------
++class DurationHistory:
++    """Tool-call durations kept sorted, so P(tau, f) is a rank. If
++    ``max_size`` is set, only the most recent ``max_size`` are kept (FIFO).
++    ``count`` is how many were ever added."""
++
++    def __init__(self, max_size: int = 0) -> None:
++        self.max_size = max_size
++        self.sorted: list[float] = []
++        self._fifo: deque[float] = deque()
++        self.count = 0
++
++    def add(self, seconds: float) -> None:
++        seconds = max(float(seconds), 0.0)
++        bisect.insort(self.sorted, seconds)
++        self.count += 1
++        if self.max_size:
++            self._fifo.append(seconds)
++            if len(self._fifo) > self.max_size:
++                old = self._fifo.popleft()
++                del self.sorted[bisect.bisect_left(self.sorted, old)]
++
++    def __len__(self) -> int:
++        return len(self.sorted)
++
++
++class SlidingMean:
++    """Mean of the last ``window`` samples. It is 0 before the first sample:
++    the paper initializes T to zero."""
++
++    def __init__(self, window: int) -> None:
++        self._values: deque[float] = deque(maxlen=window)
++
++    def add(self, value: float) -> None:
++        self._values.append(float(value))
++
++    @property
++    def mean(self) -> float:
++        return sum(self._values) / len(self._values) if self._values else 0.0
++
++    def __len__(self) -> int:
++        return len(self._values)
++
++
++class MemoryfulnessEstimator:
++    """eta = -Corr(k, N - k) (paper Sec. 4.1). N is a job's total number of
++    requests and k the number already served when one of its requests
++    arrives. Each request of a finished job adds one sample (k, N - k) for
++    k = 0..N-1. Fixed-length jobs give eta = 1, geometric lengths (no
++    memory) give eta = 0.
++
++    The sums for a job of length N have closed forms, so adding a job is
++    O(1). Python ints keep them exact.
++    """
++
++    def __init__(self) -> None:
++        self.num_jobs = 0
++        self._n = self._sx = self._sy = self._sxx = self._syy = self._sxy = 0
++
++    def add_job(self, num_requests: int) -> None:
++        N = int(num_requests)
++        if N < 1:
++            return
++        self.num_jobs += 1
++        self._n += N
++        self._sx += N * (N - 1) // 2                  # sum k
++        self._sxx += (N - 1) * N * (2 * N - 1) // 6   # sum k^2
++        self._sy += N * (N + 1) // 2                  # sum (N - k)
++        self._syy += N * (N + 1) * (2 * N + 1) // 6   # sum (N - k)^2
++        self._sxy += (N - 1) * N * (N + 1) // 6       # sum k (N - k)
++
++    def eta(self) -> float | None:
++        """None while it is undefined: no jobs yet, or every job had the
++        same k."""
++        n = self._n
++        var_x = n * self._sxx - self._sx ** 2
++        var_y = n * self._syy - self._sy ** 2
++        if var_x <= 0 or var_y <= 0:
++            return None
++        cov = n * self._sxy - self._sx * self._sy
++        corr = cov / (math.sqrt(var_x) * math.sqrt(var_y))
++        return -max(-1.0, min(1.0, corr))
++
++
++def best_ttl(
++    durations: Sequence[float],
++    benefit: float,
++    hold_rate: float = 1.0,
++    max_ttl: float | None = None,
++) -> tuple[float, float]:
++    """argmax over tau of P(tau)*benefit - hold_rate*tau (paper Eq. 2).
++
++    ``durations`` is sorted and P(tau) = |{d <= tau}| / n. The candidates are
++    tau = 0 and every distinct recorded duration (at most ``max_ttl``). Ties
++    go to the smaller tau. Returns (tau*, P(tau*)).
++
++    Cost is O(log n + m), where m is the number of durations below
++    benefit / hold_rate. A longer tau scores <= benefit - hold_rate*tau <= 0
++    <= score(0), so it cannot win. Scoring position i as (i+1)/n * benefit
++    is exact for the last copy of a repeated value and an underestimate for
++    the earlier copies, so the maximum is still found when benefit > 0.
++    """
++    n = len(durations)
++    if n == 0:
++        return 0.0, 0.0
++    p_zero = bisect.bisect_right(durations, 0.0) / n
++    if benefit <= 0:
++        return 0.0, p_zero
++    if not hold_rate > 0:
++        raise ValueError(f"holding cost rate must be > 0, got {hold_rate!r}")
++    hi = bisect.bisect_left(durations, benefit / hold_rate)
++    if max_ttl is not None:
++        hi = min(hi, bisect.bisect_right(durations, max_ttl))
++    best_i = -1
++    best_score = p_zero * benefit  # tau = 0
++    for i in range(hi):
++        score = (i + 1) / n * benefit - hold_rate * durations[i]
++        if score > best_score:
++            best_i, best_score = i, score
++    if best_i < 0:
++        return 0.0, p_zero
++    tau = durations[best_i]
++    return tau, bisect.bisect_right(durations, tau) / n
++
++
++@dataclass
++class TTLDecision:
++    """One TTL decision. ``as_record()`` goes into the recorder timeline."""
++
++    ttl: float
++    rule: str                        # "static" | "cost"
++    source: str                      # see CONTINUUM_PORT.md
++    tool: str | None = None
++    mean_latency: float | None = None    # static: the tool's mean latency
++    num_tokens: int | None = None        # cost: L for Prefill-Reload
++    prefill_reload: float | None = None  # cost: Prefill-Reload(r), s
++    queue_delay: float | None = None     # cost: T, s
++    eta: float | None = None             # cost: eta
++    benefit: float | None = None         # cost: T*eta + Prefill-Reload, s
++    hold_rate: float | None = None       # cost: holding cost per second
++    num_records: int | None = None       # cost: durations P was taken from
++    p_within_ttl: float | None = None    # cost: P(ttl, f)
++    kv_usage: float | None = None        # cost, hold_cost "pressure": u
++
++    def as_record(self) -> dict[str, Any]:
++        rec: dict[str, Any] = {"ttl": self.ttl if math.isfinite(self.ttl) else "inf", "ttl_rule": self.rule,
++                               "ttl_source": self.source}
++        for f in fields(self)[3:]:
++            v = getattr(self, f.name)
++            if v is not None:
++                rec[f.name] = v
++        return rec
++
++
++class CostTTLPolicy:
++    """The paper's cost-based TTL (Sec. 4.1-4.2, Eq. 2):
++
++        tau* = argmax_tau  P(tau, f) * (T * eta + Prefill-Reload(r))
++                           - hold_rate(r) * tau
++
++    with hold_rate = 1 in the paper. Cold start: if all tools together have
++    <= K records, use T_default. Otherwise, if tool f has <= K records, P
++    comes from all tools' records. Otherwise from f's own. tau* = 0 means
++    don't pin.
++    """
++
++    def __init__(
++        self,
++        config: ContinuumConfig,
++        recompute_cost: RecomputeCost,
++        holding_cost_rate: HoldingCostRate = paper_holding_cost_rate,
++    ) -> None:
++        self.config = config
++        self.recompute_cost = recompute_cost
++        self.holding_cost_rate = holding_cost_rate
++        self.tool_durations: dict[str, DurationHistory] = {}
++        self.all_durations = DurationHistory(config.max_history)
++        self.queue_delays = SlidingMean(config.queue_delay_window)
++        self.memoryfulness = MemoryfulnessEstimator()
++        self._job_requests: dict[str, int] = {}
++
++    @classmethod
++    def from_config(cls, config: ContinuumConfig,
++                    kv_usage: KVUsage | None = None) -> "CostTTLPolicy":
++        recompute, hold = build_cost_terms(config, kv_usage)
++        return cls(config, recompute, hold)
++
++    # ---- online statistics ----
++    @property
++    def measures_queue_delay(self) -> bool:
++        return isinstance(self.config.queue_delay, str)
++
++    def record_duration(self, func: str, seconds: float) -> None:
++        hist = self.tool_durations.get(func)
++        if hist is None:
++            hist = self.tool_durations[func] = DurationHistory(self.config.max_history)
++        hist.add(seconds)
++        self.all_durations.add(seconds)
++
++    def record_queue_delay(self, seconds: float) -> None:
++        self.queue_delays.add(max(seconds, 0.0))
++
++    def record_arrival(self, job_id: str, is_last_step: bool) -> None:
++        """Counts a job's requests. When its last step arrives, N is known
++        and the job is added to the eta estimate."""
++        if self.config.eta != "online":
++            return
++        n = self._job_requests.get(job_id, 0) + 1
++        if is_last_step:
++            self._job_requests.pop(job_id, None)
++            self.memoryfulness.add_job(n)
++        else:
++            self._job_requests[job_id] = n
++
++    @property
++    def queue_delay(self) -> float:
++        q = self.config.queue_delay
++        return self.queue_delays.mean if isinstance(q, str) else float(q)
++
++    @property
++    def eta(self) -> float:
++        e = self.config.eta
++        if e != "online":
++            return float(e)
++        if self.memoryfulness.num_jobs >= self.config.eta_min_jobs:
++            est = self.memoryfulness.eta()
++            if est is not None:
++                return est
++        return self.config.eta_prior
++
++    # ---- decision ----
++    def _default_ttl(self, queue_delay: float, prefill_reload: float,
++                     hold_rate: float) -> float:
++        d = self.config.default_ttl
++        if d != "exp1":
++            return float(d)
++        # Paper: T_default is tau* when durations are Exp(1) (mean taken as
++        # 1 s) and eta = 1: maximize (1 - e^-tau) B - h tau, which gives
++        # tau* = ln(B / h) if B > h, else 0.
++        b = queue_delay + prefill_reload
++        return math.log(b / hold_rate) if b > hold_rate else 0.0
++
++    def decide(self, request: Request) -> TTLDecision:
++        cfg = self.config
++        func = request.this_func_call
++        if func is None:
++            return TTLDecision(0.0, "cost", "no_tool")
++        hist = self.tool_durations.get(func)
++        if hist is not None and hist.count > cfg.min_records:
++            source = "tool"
++        elif cfg.global_fallback and self.all_durations.count > cfg.min_records:
++            hist, source = self.all_durations, "global"
++        else:
++            hist, source = None, "default"
++
++        prefill_reload = float(self.recompute_cost(request))
++        queue_delay = self.queue_delay
++        eta = self.eta
++        benefit = queue_delay * eta + prefill_reload
++        hold_rate = float(self.holding_cost_rate(request))
++        if not hold_rate > 0:
++            raise ValueError(f"holding cost rate must be > 0, got {hold_rate!r}")
++        p: float | None = None
++        if hist is None:
++            ttl = self._default_ttl(queue_delay, prefill_reload, hold_rate)
++        else:
++            ttl, p = best_ttl(hist.sorted, benefit, hold_rate, cfg.max_ttl)
++        if cfg.max_ttl is not None:
++            ttl = min(ttl, cfg.max_ttl)
++        return TTLDecision(
++            ttl=ttl, rule="cost", source=source, tool=func,
++            num_tokens=request.num_tokens, prefill_reload=prefill_reload,
++            queue_delay=queue_delay, eta=eta, benefit=benefit,
++            hold_rate=hold_rate,
++            num_records=len(hist) if hist is not None else 0,
++            p_within_ttl=p,
++            kv_usage=getattr(self.holding_cost_rate, "last_usage", None))
++
++
++# --------------------------------------------------------------------------
++# Timeline recorder and output parser (ported)
++# --------------------------------------------------------------------------
++class Continuum_Recorder:
++    """Per-job timeline (arrival / departure / pin / unpin / eviction), written
++    to ``$RUN_OUTPUT_DIR/scheduler_timestamps`` on graceful shutdown."""
++
++    def __init__(self) -> None:
++        self.job_id_to_history: dict[Any, list[dict[str, Any]]] = {}
++        # team10: run-level info (TTL config, history preload, profile fit),
++        # written next to the timeline as continuum_meta.json.
++        self.meta: dict[str, Any] = {}
++
++    def _log(self, request: Request, event: dict[str, Any]) -> None:
++        self.job_id_to_history.setdefault(request.job_id, []).append(event)
++
++    def print_history(self) -> None:
++        output_dir = os.environ.get("RUN_OUTPUT_DIR", "./continuum_exp")
++        os.makedirs(output_dir, exist_ok=True)
++        # Atomic write to avoid partial reads by other processes.
++        final_path = os.path.join(output_dir, "scheduler_timestamps")
++        tmp_path = final_path + ".tmp"
++        # json keys must be str; requests without a job_id are recorded as "null".
++        history = {str(k) if k is not None else "null": v
++                   for k, v in self.job_id_to_history.items()}
++        with open(tmp_path, "w") as f:
++            json.dump(history, f, indent=2)
++        os.replace(tmp_path, final_path)
++        if self.meta:
++            meta_path = os.path.join(output_dir, "continuum_meta.json")
++            with open(meta_path + ".tmp", "w") as f:
++                json.dump(self.meta, f, indent=2)
++            os.replace(meta_path + ".tmp", meta_path)
++
++    def request_arrives(self, request: Request) -> None:
++        self._log(request, {"Request_arrival_time": time.time()})
++
++    def request_finished(self, request: Request) -> None:
++        self._log(request, {"Request_departure_time": time.time()})
++
++    def request_evicted_from_running_queue(self, request: Request) -> None:
++        self._log(request, {"Request_evicted_from_running_queue_time": time.time()})
++
++    def request_pinned(self, request: Request,
++                       decision: TTLDecision | None = None) -> None:
++        # team10: the TTL decision (ttl, rule, inputs) goes in the same event.
++        event: dict[str, Any] = {"pinned_time": time.time()}
++        if decision is not None:
++            event.update(decision.as_record())
++        self._log(request, event)
++
++    def request_not_pinned(self, request: Request, decision: TTLDecision) -> None:
++        """team10: the rule was consulted but chose tau = 0 (no pin)."""
++        self._log(request, {"not_pinned_time": time.time(), **decision.as_record()})
++
++    def request_unpinned(self, request: Request) -> None:
++        self._log(request, {"unpinned_time": time.time()})
++
++    def request_waiting_to_running(
++        self, request: Request, prompt_length: int, hit_length: int = 0
++    ) -> None:
++        self._log(request, {"waiting_to_running": time.time(),
++                            "prompt_length": prompt_length,
++                            "hit_length": hit_length})
++
++    def request_evicted_to_running(
++        self, request: Request, prompt_length: int, hit_length: int
++    ) -> None:
++        self._log(request, {"evicted_to_running": time.time(),
++                            "prompt_length": prompt_length,
++                            "hit_length": hit_length})
++
++
++class ToolCallParser:
++    """Extracts the tool name from LLM output, mini-swe-agent style: exactly
++    one ```bash block, keyed by the command's first word."""
++
++    def parse(self, text: str) -> str | None:
++        actions = re.findall(r"```bash\s*\n(.*?)\n```", text, re.DOTALL)
++        if len(actions) == 1:
++            words = actions[0].strip().split()
++            if words:
++                return words[0]
++        return None
++
++
++# Adapted from Team 10 continuum_gpu a7e4e8e, continuum-ttl-optimizer.patch.
++TTL_K = 100
++QUEUE_WINDOW = 100
++
++
++class CostTable:
++    """f(L, B) in seconds. JSON {"L": [ascending token counts], "B": [0, 1, ..., B_max],
++    "cost": [[f(L_i, b) for b in B] for L_i in L]}. Linear in L between rows (proportional
++    below the first, beyond the last); B is clamped to [0, B_max]."""
++
++    def __init__(self, path):
++        with open(path) as f:
++            t = json.load(f)
++        self.L, self.cost = t["L"], t["cost"]
++        if (not t["B"] or t["B"] != list(range(len(t["B"])))
++                or not self.L or self.L != sorted(set(self.L)) or self.L[0] <= 0
++                or len(self.cost) != len(self.L)
++                or any(len(row) != len(t["B"]) or any(not _is_number(x) or x < 0 for x in row)
++                       for row in self.cost)):
++            raise ValueError("invalid batch cost table")
++        self.b_max = len(t["B"]) - 1
++
++    def row(self, L):
++        """[f(L, b) for b in 0..B_max]."""
++        i = bisect.bisect_left(self.L, L)
++        if i == 0 or i == len(self.L):
++            r, L_r = (self.cost[0], self.L[0]) if i == 0 else (self.cost[-1], self.L[-1])
++            return [x * L / L_r for x in r]
++        w = (L - self.L[i - 1]) / (self.L[i] - self.L[i - 1])
++        return [(1 - w) * a + w * b for a, b in zip(self.cost[i - 1], self.cost[i])]
++
++    def clamp(self, b):
++        return min(max(int(b), 0), self.b_max)
++
++
++class CostTTL:
++    def __init__(self, config):
++        self.estimator = config.batch
++        self.f = CostTable(config.profile)
++        self.decay = 0.5 ** (1 / config.halflife)
++        self.b_hist = {}                   # b -> exponentially decayed count
++        self.queue_delays = deque(maxlen=QUEUE_WINDOW)
++        self.not_held = {}                 # request_id -> arrival time, for T_q
++        self.turn_pairs = ([], [])         # (k, N - k) of finished programs, for eta
++        self.eta = 1.0
++        self.pending = {}                  # job_id -> (L, predicted B, predicted C, tau)
++        self.sums = dict.fromkeys(("pins", "ttl", "ttl_zero", "within", "b_err", "b_actual",
++                                   "cost_err"), 0.0)
++
++    # -- online statistics --------------------------------------------------------------------
++
++    def observe_arrival(self, request, num_running, held, gap):
++        """A request arrives; gap = its agent's tool time (None for a program's first turn).
++        Samples B, scores the prediction made at the pin, and remembers the request for T_q
++        if its KV cache was not held."""
++        p = self.pending.pop(request.job_id, None)
++        if p is None:
++            return
++        L, b_pred, c_pred, tau = p
++        c_actual = self.f.row(L)[self.f.clamp(num_running)]
++        for k, v in (("pins", 1), ("ttl", tau), ("ttl_zero", tau <= 0.01), ("within", gap <= tau),
++                     ("b_err", abs(b_pred - num_running)), ("b_actual", num_running),
++                     ("cost_err", abs(c_pred - c_actual) / c_actual if c_actual > 0 else 0.0)):
++            self.sums[k] += v
++        if not held:
++            self.not_held[request.request_id] = request.arrival_time
++        for b in self.b_hist:
++            self.b_hist[b] *= self.decay
++        self.b_hist[num_running] = self.b_hist.get(num_running, 0.0) + 1.0
++
++    def observe_scheduled(self, request, now):
++        t = self.not_held.pop(request.request_id, None)
++        if t is not None:
++            self.queue_delays.append(now - t)
++
++    def observe_program_end(self, num_turns):
++        ks, rs = self.turn_pairs
++        for k in range(1, num_turns):      # TTL decisions after k of N turns
++            ks.append(k)
++            rs.append(num_turns - k)
++        try:
++            self.eta = -statistics.correlation(ks, rs)
++        except statistics.StatisticsError:  # < 2 pairs, or no variance yet
++            self.eta = 1.0
++
++    # -- reload cost and TTL ------------------------------------------------------------------
++
++    def reload_cost(self, L, num_running):
++        """(predicted B, predicted C) under the configured estimator."""
++        row = self.f.row(L)
++        if self.estimator == "zero":
++            return 0.0, row[0]
++        if self.estimator == "now" or not self.b_hist:
++            return float(num_running), row[self.f.clamp(num_running)]
++        tot = sum(self.b_hist.values())
++        mean = sum(b * w for b, w in self.b_hist.items()) / tot
++        if self.estimator == "ema":
++            return mean, row[self.f.clamp(round(mean))]
++        return mean, sum(w * row[self.f.clamp(b)] for b, w in self.b_hist.items()) / tot
++
++    def ttl(self, request, num_running, tool_samples, all_samples):
++        """tau* for a paused agent. tool_samples / all_samples: sorted durations (s) of its
++        tool and of all tools."""
++        L = request.num_tokens
++        b_pred, c = self.reload_cost(L, num_running)
++        t_q = sum(self.queue_delays) / len(self.queue_delays) if self.queue_delays else 0.0
++        v = t_q * self.eta + c
++        if len(all_samples) <= TTL_K:
++            tau = math.log(v) if v > 1 else 0.0
++        else:
++            s = tool_samples if len(tool_samples) > TTL_K else all_samples
++            n, tau, best, i = len(s), 0.0, 0.0, 0
++            while i < n and s[i] < v:      # tau >= v can't beat tau = 0
++                j = bisect.bisect_right(s, s[i], i)
++                gain = j / n * v - s[i]
++                if gain > best:
++                    tau, best = s[i], gain
++                i = j
++        self.pending[request.job_id] = (L, b_pred, c, tau)
++        return tau
++
++    def stats(self):
++        """Means over the TTL decisions scored so far (an agent returned after each)."""
++        n = self.sums["pins"]
++        if not n:
++            return {"pins_scored": 0}
++        return {"pins_scored": int(n), "ttl_mean": self.sums["ttl"] / n,
++                "ttl_zero_frac": self.sums["ttl_zero"] / n,
++                "returned_within_ttl": self.sums["within"] / n,
++                "b_abs_err": self.sums["b_err"] / n, "b_actual_mean": self.sums["b_actual"] / n,
++                "cost_rel_err": self.sums["cost_err"] / n, "eta": self.eta,
++                "queue_delay": sum(self.queue_delays) / len(self.queue_delays)
++                if self.queue_delays else 0.0}
++
++
++class ToolCallEstimator:
++    """Learns each tool's latency (time from a job's request finishing to its
++    next request arriving) and decides the pin TTL with the configured rule."""
++
++    def __init__(
++        self,
++        tokenizer_factory: Callable[[], Any] | None = None,
++        parser: ToolCallParser | None = None,
++        config: ContinuumConfig | None = None,
++        cost_policy: CostTTLPolicy | None = None,
++        kv_usage: KVUsage | None = None,
++    ) -> None:
++        self.func_call_to_exec_time: dict[str | None, float] = {}
++        self.record_func_call_to_exec_time: dict[str | None, list[float]] = {}
++        self.job_to_history: dict[str, list[dict[str, Any]]] = {}
++        self._tokenizer_factory = tokenizer_factory
++        self._tokenizer: Any = None
++        self._tokenizer_failed = False
++        self.parser = parser if parser is not None else ToolCallParser()
++        # team10: TTL rule. A cost_policy passed in (tests, other cost terms)
++        # selects the cost rule.
++        self.config = config if config is not None else ContinuumConfig()
++        if cost_policy is None and self.config.ttl == "cost":
++            cost_policy = CostTTLPolicy.from_config(self.config, kv_usage)
++        self.cost_policy = cost_policy
++        self.cost_ttl = CostTTL(self.config) if self.config.ttl == "table" else None
++        self.sorted_exec_times = {}
++        self.all_exec_times = []
++        # request_id -> (engine enqueue time, is a later turn of its job),
++        # until first scheduled. Only used by the cost rule for T.
++        self._waiting_since: dict[str, tuple[float, bool]] = {}
++        # team10: start from preloaded tool durations instead of cold start.
++        self.preload_summary: dict[str, Any] | None = (
++            self.preload_history(self.config.history)
++            if self.config.history else None)
++
++    @property
++    def tokenizer(self) -> Any:
++        if (self._tokenizer is None and not self._tokenizer_failed
++                and self._tokenizer_factory is not None):
++            try:
++                self._tokenizer = self._tokenizer_factory()
++            except Exception as e:  # noqa: BLE001
++                logger.warning("Continuum: could not load tokenizer: %s", e)
++                self._tokenizer_failed = True
++        return self._tokenizer
++
++    @property
++    def measures_queue_delay(self) -> bool:
++        return self.cost_ttl is not None or (
++            self.cost_policy is not None and self.cost_policy.measures_queue_delay)
++
++    def preload_history(self, path: str) -> dict[str, Any]:
++        """team10: seed tool durations from a history file (see
++        ``load_tool_history``). This fills the static rule's running averages
++        and, under the cost rule, S[f] and S, exactly as if the durations had
++        been observed live, before any live ones. Live observations are added
++        on top as usual."""
++        tools, skipped = load_tool_history(path)
++        for func, durations in tools.items():
++            rec = self.record_func_call_to_exec_time.setdefault(func, [])
++            rec.extend(durations)
++            for sample in durations:
++                self._observe_duration(func, sample)
++            self.func_call_to_exec_time[func] = sum(rec) / len(rec)
++            if self.cost_policy is not None:
++                for d in durations:
++                    self.cost_policy.record_duration(func, d)
++        summary = {
++            "path": path,
++            "tools": len(tools),
++            "samples": sum(len(v) for v in tools.values()),
++            "samples_per_tool": {f: len(v) for f, v in tools.items()},
++            "skipped_no_tool_samples": skipped,
++        }
++        logger.info(
++            "Continuum: preloaded %d tool-duration samples for %d tools from %s "
++            "(skipped %d no-tool samples)",
++            summary["samples"], summary["tools"], path, skipped)
++        return summary
++
++    def describe(self) -> dict[str, Any]:
++        """Run-level info for the recorder's continuum_meta.json."""
++        info: dict[str, Any] = {
++            "config": dataclasses.asdict(self.config),
++            "history_preload": self.preload_summary,
++        }
++        rc = (self.cost_policy.recompute_cost
++              if self.cost_policy is not None else None)
++        if isinstance(rc, QuadraticPrefillCost):
++            info["prefill_reload_fit"] = {
++                "a": rc.a, "b": rc.b, "c": rc.c, "source": rc.source}
++        return info
++
++    def get_func_call_exec_time(self, func: str | None) -> float | None:
++        return self.func_call_to_exec_time.get(func)
++
++    # NOTE (Hanchen) This is currently just an average.
++    def update_func_call_exec_time(self, job_id: str) -> None:
++        last = self.job_to_history[job_id][-1]
++        func = last["func_call"]
++        exec_time = time.time() - last["departure_time"]
++        self.record_func_call_to_exec_time.setdefault(func, []).append(exec_time)
++        self._observe_duration(func, exec_time)
++        rec = self.record_func_call_to_exec_time[func]
++        self.func_call_to_exec_time[func] = sum(rec) / len(rec)
++        # team10: the cost rule keeps the full distribution (S[f] and S).
++        # It skips turns without a tool call and requests without a job_id,
++        # whose "next request" is unrelated.
++        if self.cost_policy is not None and func is not None and job_id is not None:
++            self.cost_policy.record_duration(func, exec_time)
++
++    def _observe_duration(self, func, sample):
++        if self.config.ttl in ("cost_release", "table"):
++            bisect.insort(self.sorted_exec_times.setdefault(func, []), sample)
++            bisect.insort(self.all_exec_times, sample)
++
++    def expected_remaining(self, job_id: str, now: float) -> float:
++        """NOTE (project) Expected time until job_id's paused agent returns: the mean
++        of its tool's learned latencies longer than the time it has been out, minus
++        that time (all tools pooled if its tool has < 3 such samples; with none,
++        as long again as it has been out, since tool latencies are heavy-tailed)."""
++        hist = self.job_to_history.get(job_id)
++        if not hist or "departure_time" not in hist[-1]:
++            return 0.0
++        elapsed = now - hist[-1]["departure_time"]
++        for samples in (self.sorted_exec_times.get(hist[-1].get("func_call"), []),
++                        self.all_exec_times):
++            longer = samples[bisect.bisect_right(samples, elapsed):]
++            if len(longer) >= 3:
++                return sum(longer) / len(longer) - elapsed
++        return max(elapsed, FIXED_THRESHOLD_CONTINUUM)
++
++    def decide_ttl(self, request: Request, num_running: int = 0) -> TTLDecision:
++        """TTL decision for a finished request (ttl 0 = don't pin)."""
++        if self.config.ttl in ("always_hold", "cost_release"):
++            return TTLDecision(math.inf, self.config.ttl, "unbounded")
++        if self.cost_ttl is not None:
++            ttl = self.cost_ttl.ttl(request, num_running,
++                                    self.sorted_exec_times.get(request.this_func_call, []),
++                                    self.all_exec_times)
++            return TTLDecision(ttl, "table", self.config.batch, tool=request.this_func_call)
++        if self.cost_policy is not None:
++            return self.cost_policy.decide(request)
++        func = request.this_func_call
++        if func is None:
++            return TTLDecision(0.0, "static", "no_tool")
++        static_ttl = self.config.static_ttl
++        mean = self.get_func_call_exec_time(func)
++        exec_time = mean or 0.0
++        if exec_time > static_ttl:
++            return TTLDecision(0.0, "static", "mean_latency", tool=func,
++                               mean_latency=mean)
++        return TTLDecision(static_ttl, "static",
++                           "mean_latency" if mean is not None else "no_history",
++                           tool=func, mean_latency=mean)
++
++    def set_up_pin(self, request: Request) -> float:
++        """Pin length in seconds (0 = don't pin)."""
++        return self.decide_ttl(request).ttl
++
++    def request_arrives(self, request: Request, num_running=0, held=False) -> None:
++        logger.debug("Continuum: job %s arriving at %f", request.job_id, time.time())
++        history = self.job_to_history.get(request.job_id)
++        returning = history is not None and "departure_time" in history[-1]
++        if self.cost_policy is not None:
++            if self.measures_queue_delay:
++                self._waiting_since[request.request_id] = (
++                    time.time(), returning and request.job_id is not None)
++            if request.job_id is not None:
++                self.cost_policy.record_arrival(
++                    request.job_id, bool(request.is_last_step))
++        if history is None:
++            self.job_to_history[request.job_id] = [
++                {"arrival_time": request.arrival_time}]
++            return
++        # team10: only a job whose previous request has finished has a tool
++        # latency to learn from (the original raised KeyError otherwise).
++        if returning:
++            request.last_func_call = history[-1]["func_call"]
++            self.update_func_call_exec_time(request.job_id)
++            if self.cost_ttl is not None:
++                gap = self.record_func_call_to_exec_time[request.last_func_call][-1]
++                self.cost_ttl.observe_arrival(request, num_running, held, gap)
++        history.append({"arrival_time": request.arrival_time})
++
++    def request_scheduled(self, request: Request, job_pinned: bool) -> None:
++        """team10: a request was scheduled for the first time. Adds its
++        queueing delay to T if it is a sample for the configured mode:
++        "all" takes every request; "evicted" takes a later turn of a job
++        whose previous turn is not pinned now (its KV cache was dropped)."""
++        if self.cost_ttl is not None:
++            self.cost_ttl.observe_scheduled(request, time.time())
++        entry = self._waiting_since.pop(request.request_id, None)
++        if entry is None or self.cost_policy is None:
++            return
++        enqueued, returning = entry
++        if self.cost_policy.config.queue_delay == "all" or (
++                returning and not job_pinned):
++            self.cost_policy.record_queue_delay(time.time() - enqueued)
++
++    def request_finished(self, request: Request) -> None:
++        logger.debug("Continuum: job %s finishing at %f", request.job_id, time.time())
++        self._waiting_since.pop(request.request_id, None)  # aborted while waiting
++        this_func_call = None
++        if request.this_func_call is not None:
++            # team10: client-supplied tool name wins; "" = no tool call (no pin).
++            this_func_call = request.this_func_call or None
++        elif len(request.output_token_ids) > 0 and self.tokenizer is not None:
++            try:
++                text = self.tokenizer.decode(
++                    request.output_token_ids, skip_special_tokens=True)
++                this_func_call = self.parser.parse(text)
++            except Exception as e:  # noqa: BLE001
++                logger.warning("Continuum: error parsing output of %s: %s",
++                               request.request_id, e)
++        if self.cost_ttl is not None and request.is_last_step:
++            self.cost_ttl.observe_program_end(sum(
++                "arrival_time" in event for event in self.job_to_history.get(request.job_id, ())))
++        request.this_func_call = this_func_call
++        self.job_to_history.setdefault(request.job_id, []).append(
++            {"departure_time": time.time(), "func_call": this_func_call})
+diff --git a/vllm/v1/core/sched/request_queue.py b/vllm/v1/core/sched/request_queue.py
+index 0a0277eb5..cbd21cccb 100644
+--- a/vllm/v1/core/sched/request_queue.py
++++ b/vllm/v1/core/sched/request_queue.py
+@@ -15,6 +15,7 @@ class SchedulingPolicy(Enum):
+ 
+     FCFS = "fcfs"
+     PRIORITY = "priority"
++    CONTINUUM = "continuum"
+ 
+ 
+ class RequestQueue(ABC):
+@@ -197,11 +198,59 @@ class PriorityRequestQueue(RequestQueue):
+             yield heapq.heappop(heap_copy)
+ 
+ 
+-def create_request_queue(policy: SchedulingPolicy) -> RequestQueue:
++class ContinuumRequestQueue(FCFSRequestQueue):
++    """Continuum's waiting queue (team10 port of vllm-continuum @ 316a587).
++
++    Order: requests of jobs whose KV cache is currently pinned first, then
++    job-level FCFS (earliest first arrival of the request's job_id). Ties keep
++    deque order. The scheduler owns `pinned_requests` and `job_first_arrival`
++    and shares them with every queue it creates, so peek/pop keep the plain
++    RequestQueue signatures (the original passed them on every call).
++    Requests without a job_id are their own job (keyed by arrival time).
++    """
++
++    def __init__(
++        self,
++        pinned_requests: list[tuple[Request, float]],
++        job_first_arrival: dict[str, float],
++    ) -> None:
++        super().__init__()
++        self.pinned_requests = pinned_requests
++        self.job_first_arrival = job_first_arrival
++
++    def _job_entry_time(self, request: Request) -> float:
++        if request.job_id is None:
++            return request.arrival_time
++        return self.job_first_arrival.get(request.job_id, request.arrival_time)
++
++    def peek_request(self) -> Request:
++        if not self:
++            raise IndexError("peek from an empty queue")
++        pinned_jobs = {req.job_id for req, _ in self.pinned_requests}
++        if pinned_jobs:
++            candidates = [r for r in self if r.job_id in pinned_jobs]
++            if candidates:
++                return min(candidates, key=self._job_entry_time)
++        return min(self, key=self._job_entry_time)
++
++    def pop_request(self) -> Request:
++        request = self.peek_request()
++        self.remove(request)
++        return request
++
++
++def create_request_queue(
++    policy: SchedulingPolicy,
++    pinned_requests: list[tuple[Request, float]] | None = None,
++    job_first_arrival: dict[str, float] | None = None,
++) -> RequestQueue:
+     """Create request queue based on scheduling policy."""
+     if policy == SchedulingPolicy.PRIORITY:
+         return PriorityRequestQueue()
+     elif policy == SchedulingPolicy.FCFS:
+         return FCFSRequestQueue()
++    elif policy == SchedulingPolicy.CONTINUUM:
++        assert pinned_requests is not None and job_first_arrival is not None
++        return ContinuumRequestQueue(pinned_requests, job_first_arrival)
+     else:
+         raise ValueError(f"Unknown scheduling policy: {policy}")
+diff --git a/vllm/v1/core/sched/scheduler.py b/vllm/v1/core/sched/scheduler.py
+index 39d8a6bd5..0248448de 100644
+--- a/vllm/v1/core/sched/scheduler.py
++++ b/vllm/v1/core/sched/scheduler.py
+@@ -1,6 +1,7 @@
+ # SPDX-License-Identifier: Apache-2.0
+ # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
+ import itertools
++import os
+ import time
+ from collections import defaultdict, deque
+ from collections.abc import Iterable
+@@ -33,10 +34,17 @@ from vllm.multimodal.inputs import MultiModalKwargsItem
+ from vllm.multimodal.utils import get_mm_features_in_window
+ from vllm.outputs import RequestError
+ from vllm.utils.math_utils import cdiv
++from vllm.tokenizers import cached_tokenizer_from_config
+ from vllm.v1.core.encoder_cache_manager import (
+     EncoderCacheManager,
+     EncoderDecoderCacheManager,
+ )
++from vllm.v1.core.estimate_with_func import (
++    ContinuumConfig,
++    Continuum_Recorder,
++    ToolCallEstimator,
++    TTLDecision,
++)
+ from vllm.v1.core.kv_cache_manager import KVCacheBlocks, KVCacheManager
+ from vllm.v1.core.kv_cache_metrics import KVCacheMetricsCollector
+ from vllm.v1.core.kv_cache_utils import KVCacheBlock
+@@ -227,12 +235,80 @@ class Scheduler(SchedulerInterface):
+             raise ValueError(
+                 f"Unknown scheduling policy: {self.scheduler_config.policy}"
+             ) from e
+-        # Priority queues for requests.
+-        self.waiting = create_request_queue(self.policy)
++        # Continuum (team10): finished requests whose KV blocks are pinned while
++        # their tool call runs, as (request, pin end time). Shared with the
++        # waiting queues, together with each job_id's first arrival time.
++        self.pinned_requests: list[tuple[Request, float]] = []
++        self.job_first_arrival: dict[str, float] = {}
++        self.tool_call_estimator: ToolCallEstimator | None = None
++        self.continuum_config: ContinuumConfig | None = None
++        # team10: record what changes step timing, for every policy (async
++        # scheduling is on by default when nothing rules it out, and nothing
++        # else logs the resolved value).
++        logger.info(
++            "Scheduler: policy=%s async_scheduling=%s max_num_batched_tokens=%s "
++            "max_num_seqs=%s",
++            self.policy.value,
++            self.scheduler_config.async_scheduling,
++            self.scheduler_config.max_num_batched_tokens,
++            self.scheduler_config.max_num_seqs,
++        )
++        if self.policy == SchedulingPolicy.CONTINUUM:
++            model_config = vllm_config.model_config
++            # TTL rule from --additional-config '{"continuum": {...}}';
++            # without it, the public code's static 2 s rule.
++            continuum_config = ContinuumConfig.from_additional_config(
++                vllm_config.additional_config
++            )
++            self.continuum_config = continuum_config
++            logger.info("Continuum: %s", continuum_config)
++            self.tool_call_estimator = ToolCallEstimator(
++                tokenizer_factory=(
++                    None
++                    if model_config.skip_tokenizer_init
++                    else lambda: cached_tokenizer_from_config(model_config)
++                ),
++                config=continuum_config,
++                # Read when a TTL is decided (hold_cost "pressure"); the KV
++                # cache manager is created further down.
++                kv_usage=lambda: self.kv_cache_manager.usage,
++            )
++        elif (
++            isinstance(vllm_config.additional_config, dict)
++            and "continuum" in vllm_config.additional_config
++        ):
++            logger.warning(
++                "additional_config['continuum'] is ignored: the scheduling "
++                "policy is %s, not continuum",
++                self.policy.value,
++            )
++        # Per-job timeline, written on shutdown. As in vllm-continuum it is kept
++        # for every policy when the launcher sets RUN_OUTPUT_DIR.
++        self.continuum_recorder: Continuum_Recorder | None = (
++            Continuum_Recorder()
++            if self.policy == SchedulingPolicy.CONTINUUM
++            or os.environ.get("RUN_OUTPUT_DIR")
++            else None
++        )
++        if (
++            self.continuum_recorder is not None
++            and self.tool_call_estimator is not None
++        ):
++            self.continuum_recorder.meta = self.tool_call_estimator.describe()
++        # Priority queues for requests. Continuum with queue "fcfs" (team10
++        # "pin only" ablation) keeps its pins but uses vLLM's stock order.
++        queue_policy = self.policy
++        if self.continuum_config is not None and self.continuum_config.queue == "fcfs":
++            queue_policy = SchedulingPolicy.FCFS
++        self.waiting = create_request_queue(
++            queue_policy, self.pinned_requests, self.job_first_arrival
++        )
+         # Waiting requests that hold KV blocks are always drained before
+         # self.waiting: a block-holder must never sit behind a request whose
+         # failed allocation would stop the scheduling scan.
+-        self.kv_holding_waiting = create_request_queue(self.policy)
++        self.kv_holding_waiting = create_request_queue(
++            queue_policy, self.pinned_requests, self.job_first_arrival
++        )
+         # Waiting requests that are deferred, i.e. were skipped by the scheduling
+         # scan or enqueued in a blocked status.
+         self.deferred_waiting: set[Request] = set()
+@@ -697,6 +773,9 @@ class Scheduler(SchedulerInterface):
+ 
+     def schedule(self, throttle_prefills: bool = False) -> SchedulerOutput:
+         self.current_step += 1
++        if self.policy == SchedulingPolicy.CONTINUUM:
++            # Continuum: release pins whose TTL expired (checked once per step).
++            self.unpin_requests_regular()
+         # NOTE(woosuk) on the scheduling algorithm:
+         # There's no "decoding phase" nor "prefill phase" in the scheduler.
+         # Each request just has the num_computed_tokens and
+@@ -933,6 +1012,16 @@ class Scheduler(SchedulerInterface):
+                             self.running,
+                             key=lambda r: (r.priority, r.arrival_time),
+                         )
++                    elif self.policy == SchedulingPolicy.CONTINUUM:
++                        pin = self.pick_pin_to_release(request.job_id)
++                        if pin is not None:
++                            self.unpin_request(*pin)
++                            continue
++                        preempted_req = self._continuum_preemption_victim()
++                        if preempted_req is None:
++                            # A pinned (paused) job's blocks were released
++                            # instead of preempting; retry the allocation.
++                            continue
+                     else:
+                         preempted_req = self.running[-1]
+ 
+@@ -940,7 +1029,11 @@ class Scheduler(SchedulerInterface):
+                     if not self._request_blocks_can_be_freed(preempted_req):
+                         break
+ 
+-                    if self.policy == SchedulingPolicy.PRIORITY:
++                    if self.policy in (
++                        SchedulingPolicy.PRIORITY,
++                        SchedulingPolicy.CONTINUUM,
++                    ):
++                        # The victim may be anywhere in self.running.
+                         victim_index = self.running.index(preempted_req)
+                         del self.running[victim_index]
+                         if victim_index < req_index:
+@@ -1457,6 +1550,19 @@ class Scheduler(SchedulerInterface):
+                     # manager
+                     if request.has_encoder_inputs:
+                         self.encoder_cache_manager.free(request)
++                    if self.policy == SchedulingPolicy.CONTINUUM:
++                        pin = self.pick_pin_to_release(request.job_id)
++                        if pin is not None:
++                            self.unpin_request(*pin)
++                            continue
++                    if (
++                        self.policy == SchedulingPolicy.CONTINUUM
++                        and not self.running
++                        and self.pinned_requests
++                    ):
++                        # Continuum: nothing is running, so only pins can be
++                        # holding the memory. Release one; retried next step.
++                        self._unpin_latest_ending()
+                     break
+ 
+                 # KVTransfer: the connector uses this info to determine
+@@ -1543,7 +1649,12 @@ class Scheduler(SchedulerInterface):
+                     skip_request(request_queue)
+                     continue
+ 
+-                request = request_queue.pop_request()
++                if self.policy == SchedulingPolicy.CONTINUUM:
++                    # Remove exactly the request peeked above (Continuum's
++                    # order depends on the pin set, not only queue position).
++                    request_queue.remove_request(request)
++                else:
++                    request = request_queue.pop_request()
+                 self.deferred_waiting.discard(request)
+                 self.running.append(request)
+                 if num_external_computed_tokens > 0:
+@@ -1554,8 +1665,28 @@ class Scheduler(SchedulerInterface):
+                         EngineCoreEventType.SCHEDULED, scheduled_timestamp
+                     )
+                 if request.status == RequestStatus.WAITING:
++                    if (
++                        self.tool_call_estimator is not None
++                        and self.tool_call_estimator.measures_queue_delay
++                    ):
++                        # Continuum cost TTL: queueing delay sample for T.
++                        self.tool_call_estimator.request_scheduled(
++                            request, self._continuum_job_pinned(request.job_id)
++                        )
++                    if self.continuum_recorder is not None:
++                        self.continuum_recorder.request_waiting_to_running(
++                            request,
++                            prompt_length=request.num_prompt_tokens,
++                            hit_length=num_computed_tokens,
++                        )
+                     scheduled_new_reqs.append(request)
+                 elif request.status == RequestStatus.PREEMPTED:
++                    if self.continuum_recorder is not None:
++                        self.continuum_recorder.request_evicted_to_running(
++                            request,
++                            prompt_length=request.num_prompt_tokens,
++                            hit_length=num_computed_tokens,
++                        )
+                     scheduled_resumed_reqs.append(request)
+                 else:
+                     raise RuntimeError(f"Invalid request status: {request.status}")
+@@ -1811,6 +1942,8 @@ class Scheduler(SchedulerInterface):
+         assert request.status == RequestStatus.RUNNING, (
+             "Only running requests can be preempted"
+         )
++        if self.continuum_recorder is not None:
++            self.continuum_recorder.request_evicted_from_running_queue(request)
+         if self.aux_output_connector is not None:
+             self.aux_output_connector.request_finished(request)
+         self._free_request_blocks(request)
+@@ -2935,6 +3068,16 @@ class Scheduler(SchedulerInterface):
+         else:
+             if request.resumable:
+                 request.streaming_queue = deque()
++            if request.job_id is not None:
++                self.job_first_arrival.setdefault(request.job_id, request.arrival_time)
++            if self.tool_call_estimator is not None:
++                self.tool_call_estimator.request_arrives(
++                    request, len(self.running),
++                    self.tool_call_estimator.cost_ttl is not None
++                    and self._continuum_job_pinned(request.job_id),
++                )
++            if self.continuum_recorder is not None:
++                self.continuum_recorder.request_arrives(request)
+             self._enqueue_waiting_request(request)
+             self.requests[request.request_id] = request
+             if self.spec_decode_metrics_level != "none":
+@@ -3023,6 +3166,13 @@ class Scheduler(SchedulerInterface):
+     ) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+         assert request.is_finished()
+ 
++        # Continuum: record the tool this turn calls (sets this_func_call,
++        # which decides the pin in _free_blocks).
++        if self.tool_call_estimator is not None:
++            self.tool_call_estimator.request_finished(request)
++        if self.continuum_recorder is not None:
++            self.continuum_recorder.request_finished(request)
++
+         if self.aux_output_connector is not None:
+             self.aux_output_connector.request_finished(request)
+         self._inflight_prefills.discard(request)
+@@ -3053,9 +3203,120 @@ class Scheduler(SchedulerInterface):
+ 
+     def _free_blocks(self, request: Request):
+         assert request.is_finished()
++        if self.policy == SchedulingPolicy.CONTINUUM:
++            # This job's previous turn is no longer needed once this one is done.
++            for req, end_time in list(self.pinned_requests):
++                if req.job_id == request.job_id:
++                    self.unpin_request(req, end_time)
++            # Pin this turn's blocks while its tool call runs, for the TTL the
++            # configured rule picks (none on the job's last step).
++            if request.job_id is not None and not request.is_last_step:
++                assert self.tool_call_estimator is not None
++                decision = self.tool_call_estimator.decide_ttl(request, len(self.running))
++                if decision.ttl > 0.01:  # floating point
++                    self.pin_request(request, decision.ttl, decision)
++                    del self.requests[request.request_id]
++                    return
++                if self.continuum_recorder is not None:
++                    self.continuum_recorder.request_not_pinned(request, decision)
+         self._free_request_blocks(request)
+         del self.requests[request.request_id]
+ 
++    # ---- Continuum (team10 port of vllm-continuum @ 316a587) ----
++    def pin_request(
++        self,
++        request: Request,
++        length_of_pin: float,
++        decision: TTLDecision | None = None,
++    ) -> None:
++        if self.continuum_recorder is not None:
++            self.continuum_recorder.request_pinned(request, decision)
++        self.pinned_requests.append((request, time.time() + length_of_pin))
++
++    def _continuum_job_pinned(self, job_id: str | None) -> bool:
++        return job_id is not None and any(
++            req.job_id == job_id for req, _ in self.pinned_requests
++        )
++
++    def unpin_request(self, request: Request, end_time: float) -> None:
++        self.pinned_requests.remove((request, end_time))
++        if self.continuum_recorder is not None:
++            self.continuum_recorder.request_unpinned(request)
++        # Blocks go back to the pool as evictable prefix cache (LRU), exactly
++        # as an unpinned request's blocks would have when it finished.
++        self._free_request_blocks(request)
++
++    def unpin_requests_regular(self) -> None:
++        """Release expired pins, except for jobs whose next turn is already
++        waiting (they are released when that turn finishes)."""
++        if not self.pinned_requests:
++            return
++        waiting_job_ids = {r.job_id for r in self.waiting}
++        waiting_job_ids.update(r.job_id for r in self.kv_holding_waiting)
++        now = time.time()
++        for request, end_time in list(self.pinned_requests):
++            if request.job_id not in waiting_job_ids and now >= end_time:
++                self.unpin_request(request, end_time)
++
++    def pick_pin_to_release(self, exclude_job_id=None):
++        """NOTE (project) Cost-aware release (VLLM_CONTINUUM_RELEASE=cost, see
++        estimate_with_func.py): the pin with the largest ratio of expected remaining
++        tool time to eviction cost (1 + B) * L / PREFILL_TPS, if that ratio exceeds
++        KAPPA; else None. Skips agents that are back (waiting or running)."""
++        cfg = self.continuum_config
++        if cfg is None or cfg.ttl != "cost_release" or not self.pinned_requests:
++            return None
++        now = time.time()
++        back = {r.job_id for r in self.waiting} | {r.job_id for r in self.running}
++        back.add(exclude_job_id)
++        cost_per_token = (1 + len(self.running)) / cfg.prefill_tps
++        best, best_ratio = None, cfg.kappa
++        for req, end_time in self.pinned_requests:
++            if req.job_id in back:
++                continue
++            ratio = (self.tool_call_estimator.expected_remaining(req.job_id, now)
++                     / (cost_per_token * max(req.num_tokens, 1)))
++            if ratio > best_ratio:
++                best, best_ratio = (req, end_time), ratio
++        return best
++
++    def _unpin_latest_ending(self) -> None:
++        request, end_time = max(self.pinned_requests, key=lambda p: p[1])
++        self.unpin_request(request, end_time)
++
++    def _continuum_preemption_victim(self) -> Request | None:
++        """Continuum's preemption choice when a running request needs blocks.
++
++        With at most one running request, release the pin that ends last
++        instead (returns None). Otherwise preempt the running request whose
++        job arrived most recently, preferring jobs not on their last step.
++        team10: with pin_release "before_preempt", any pin is released (the
++        one that ends last) before a running request is preempted.
++        """
++        release_first = (
++            self.continuum_config is not None
++            and self.continuum_config.pin_release == "before_preempt"
++        )
++        if release_first and self.pinned_requests:
++            self._unpin_latest_ending()
++            return None
++        if len(self.running) <= 1:
++            if self.pinned_requests:
++                self._unpin_latest_ending()
++                return None
++            # team10: the original raised IndexError here; fall back to
++            # vLLM's default (the request preempts itself).
++            return self.running[-1]
++
++        def entry_time(r: Request) -> float:
++            if r.job_id is None:
++                return r.arrival_time
++            return self.job_first_arrival.get(r.job_id, r.arrival_time)
++
++        # max() keeps the first of equal keys, like the original's strict ">".
++        not_last = [r for r in self.running if not r.is_last_step]
++        return max(not_last or self.running, key=entry_time)
++
+     @property
+     def pause_state(self) -> PauseState:
+         return self._pause_state
+@@ -3199,6 +3460,11 @@ class Scheduler(SchedulerInterface):
+             # persistent batch in the model runner.
+             self.prev_step_scheduled_req_ids.clear()
+ 
++        # Continuum: pinned blocks are still referenced, which would make the
++        # reset fail; release every pin first.
++        while self.pinned_requests:
++            self.unpin_request(*self.pinned_requests[-1])
++
+         reset_successful = self.kv_cache_manager.reset_prefix_cache()
+         if reset_running_requests and not reset_successful:
+             raise RuntimeError(
+@@ -3313,6 +3579,11 @@ class Scheduler(SchedulerInterface):
+ 
+     def shutdown(self) -> None:
+         logger.debug_once("[shutdown] Scheduler: start")
++        if self.continuum_recorder is not None:
++            try:
++                self.continuum_recorder.print_history()
++            except Exception as e:  # noqa: BLE001 - never block shutdown
++                logger.warning("Continuum: could not write scheduler_timestamps: %s", e)
+         if self.kv_event_publisher:
+             self.kv_event_publisher.shutdown()
+         if self.connector is not None:
+diff --git a/vllm/v1/request.py b/vllm/v1/request.py
+index c27a8c403..d5d6ea5f8 100644
+--- a/vllm/v1/request.py
++++ b/vllm/v1/request.py
+@@ -106,6 +106,14 @@ class Request:
+         # E/P/D: Connector-specific encoder-cache transfer parameters.
+         self.ec_transfer_params: dict[str, Any] | None = None
+ 
++        # Continuum (team10): agent job metadata, passed by the client through
++        # sampling_params.extra_args (see the OpenAI protocol's job_id,
++        # is_last_step, this_func_call, last_func_call fields).
++        self.job_id: str | None = None
++        self.last_func_call: str | None = None
++        self.is_last_step: bool | None = None
++        self.this_func_call: str | None = None
++
+         if pooling_params is not None:
+             # Pooling models.
+             self.max_tokens = 1
+@@ -126,6 +134,11 @@ class Request:
+                 self.kv_cache_report_mode = sampling_params.extra_args.get(
+                     "kv_cache_report_mode", "incremental"
+                 )
++                extra_args = sampling_params.extra_args
++                self.job_id = extra_args.get("job_id")
++                self.last_func_call = extra_args.get("last_func_call")
++                self.is_last_step = extra_args.get("is_last_step")
++                self.this_func_call = extra_args.get("this_func_call")
+             else:
+                 self.kv_cache_report_mode = "incremental"
+         else:

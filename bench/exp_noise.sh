@@ -5,7 +5,7 @@
 # Repetitions are interleaved (r1: all policies, r2: all policies, ...) so slow drift hits every policy.
 # Sweeps: <device>_noise_r<k> under /data/results/runs/; experiment 2's <device>_cost_tracelab/*_c16
 # runs are the same cell (made before replay.py retried dropped keep-alive connections).
-set -uo pipefail
+set -euo pipefail
 bench="$(cd "$(dirname "$0")" && pwd)"
 source /etc/team10.env
 case $ACCELERATOR in

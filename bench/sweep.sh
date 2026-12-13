@@ -14,7 +14,7 @@
 #      HISTORY  warm tool-latency history for both Continuum policies (bench/data/tool_history/*.json)
 #      PROFILE  prefill profile for continuum-cost (default /data/profiles/<accelerator>.json)
 # Results: /data/results/runs/<sweep>/<policy>_c<N>/ (run_info.json, replay/summary.json, ...); `save` uploads.
-set -uo pipefail
+set -euo pipefail
 bench="$(cd "$(dirname "$0")" && pwd)"
 name="${1:?usage: bench/sweep.sh <sweep name> \"<concurrencies>\" [replay.py args...]}"
 concs="${2:?concurrencies, e.g. \"2 4 6\"}"
@@ -49,7 +49,9 @@ policy_args() {
     baseline) ;;
     continuum) continuum_config static ;;
     continuum-cost) continuum_config cost ;;
-    continuum-ttl*)  # fixed TTL X s (also the mean-latency cutoff); ttl0 = scheduling only
+    continuum-ttl*)
+      [[ ${1#continuum-ttl} =~ ^(0|[1-9][0-9]*)([.][0-9]+)?$ ]] || return 1
+       # fixed TTL X s (also the mean-latency cutoff); ttl0 = scheduling only
       continuum_config static "\"static_ttl\":${1#continuum-ttl}" ;;
     continuum-pinonly) continuum_config static '"queue":"fcfs"' ;;
     continuum-cost-pressure) continuum_config cost '"hold_cost":"pressure"' ;;
@@ -58,16 +60,23 @@ policy_args() {
   esac
 }
 
+for policy in $POLICIES; do
+  policy_args "$policy" >/dev/null || { echo "invalid policy: $policy" >&2; exit 1; }
+done
 for c in $concs; do
   for policy in $POLICIES; do
     run="$name/${policy}_c$c"
     out="/data/results/runs/$run/replay"
     echo "=== $run"
     # shellcheck disable=SC2086 # SERVE_ARGS / policy args are word lists
-    serve --dev --bg --run "$run" "$MODEL" $SERVE_ARGS $(policy_args "$policy") || continue
+    [[ ! -e $out ]] || { echo "refusing to overwrite $out" >&2; exit 1; }
+    opts=$(policy_args "$policy")
+    trap 'serve stop' EXIT
+    serve --dev --bg --run "$run" "$MODEL" $SERVE_ARGS $opts
     sudo docker exec -w "$bench" vllm python3 scripts/replay.py --trace "$TRACE" --model "$MODEL" \
       --concurrency "$c" --out "$out" --tag "${policy}_c$c" "$@" 2>&1 | grep -v '^ *"'
     serve stop
+    trap - EXIT
   done
 done
 python3 "$bench/scripts/compare.py" "/data/results/runs/$name"

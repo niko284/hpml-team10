@@ -10,7 +10,7 @@
 #   l4   B16: LRU, TTL 0, cost; 2 reps.
 # FULL=1 selects the handoff's full grid instead (~22 h on v5e, ~17 h on L4).
 # REPS (default per device), FIRST_REP (default 1) to resume after a stopped VM.
-set -uo pipefail
+set -euo pipefail
 bench="$(cd "$(dirname "$0")" && pwd)"
 source /etc/team10.env
 case $ACCELERATOR in
