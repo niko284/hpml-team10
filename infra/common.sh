@@ -28,7 +28,7 @@ PROFILES=(v5e v6e l4 a100)
 # us-east5 and us-east4. ZONES: GPU VMs try them in order (zones run out of GPUs); ZONE = first.
 profile() {
   case "$1" in
-    v5e)  DEVICE=tpu ZONES=(us-west4-a) ACCELERATOR=v5litepod-1 RUNTIME=v2-alpha-tpuv5-lite IMAGE=$TPU_IMAGE ;;
+    v5e)  DEVICE=tpu ZONES=("${V5E_ZONE:-us-west4-a}") ACCELERATOR=v5litepod-1 RUNTIME=v2-alpha-tpuv5-lite IMAGE=$TPU_IMAGE ;;
     v6e)  DEVICE=tpu ZONES=(us-east5-a) ACCELERATOR=v6e-1 RUNTIME=v2-alpha-tpuv6e IMAGE=$TPU_IMAGE ;;
     l4)   DEVICE=gpu ACCELERATOR=nvidia-l4 MACHINE=g2-standard-8 IMAGE=$GPU_IMAGE
           ZONES=(us-west4-a us-west4-c us-east4-a us-east4-c us-central1-a us-central1-b us-central1-c

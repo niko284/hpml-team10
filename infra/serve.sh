@@ -73,6 +73,9 @@ if [[ $DEVICE == tpu ]]; then
   fi
 else
   device_args=(--gpus all --ipc=host)
+  if [[ ${VLLM_BATCH_INVARIANT:-0} == 1 ]]; then
+    device_args+=(-e VLLM_BATCH_INVARIANT=1)
+  fi
   if $dev; then
     image=team10/vllm-gpu:${fork:0:12}
     docker image inspect "$image" &>/dev/null || { echo "--dev: no $image (built by fetch-src when the fork is shipped)" >&2; exit 1; }
@@ -87,7 +90,7 @@ if $steps; then
   $dev && grep -q TEAM10_STEP_LOG /data/src/vllm/vllm/v1/engine/core.py ||
     { echo "step logging requires a STEP_LOG_BUILD=1 VM and --dev" >&2; exit 1; }
   device_args+=(-e "TEAM10_STEP_LOG=$run/engine_steps.jsonl")
-  set -- "$@" --no-async-scheduling
+  [[ " $* " == *" --no-async-scheduling "* ]] || set -- "$@" --no-async-scheduling
 fi
 
 serve_args=(--served-model-name "$model" --port "$PORT"
@@ -103,6 +106,7 @@ dev = dev == "true"
 json.dump({
     "date": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "host": socket.gethostname(),
     "device": "$DEVICE", "accelerator": "$ACCELERATOR", "gpu": "$gpu" or None,
+    "batch_invariant": "${VLLM_BATCH_INVARIANT:-0}" == "1",
     "image": "$image", "image_id": "$(docker image inspect -f '{{.Id}}' "$image" 2>/dev/null)",
     "base_image": "$IMAGE",
     "base_image_digest": "$(docker image inspect -f '{{index .RepoDigests 0}}' "$IMAGE" 2>/dev/null)",

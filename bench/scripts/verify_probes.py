@@ -9,6 +9,8 @@ def check(group, mode):
     folder = group / mode
     info = json.loads((folder / "run_info.json").read_bytes())
     baseline = json.loads((group / "baseline/run_info.json").read_bytes())
+    if info.get("batch_invariant", False) != baseline.get("batch_invariant", False):
+        raise ValueError(f"{folder}: inconsistent batch invariance setting")
     for key in ("accelerator", "base_image_digest", "model", "vllm_fork_commit", "hpml_team10_commit"):
         if not info[key] or info[key] != baseline[key]:
             raise ValueError(f"{folder}: inconsistent {key}")
@@ -18,7 +20,7 @@ def check(group, mode):
     if tokens != json.loads((group / "baseline/tokens.json").read_bytes()):
         raise ValueError(f"{folder}: generated token IDs differ")
     timeline = json.loads((folder / "scheduler_timestamps").read_bytes())
-    if mode != "baseline":
+    if mode not in ("baseline", "repeat"):
         config = json.loads((folder / "continuum_meta.json").read_bytes())["config"]
         if config["ttl"] != mode:
             raise ValueError(f"{folder}: policy mismatch")
@@ -32,6 +34,8 @@ def check(group, mode):
         hits.append(pair[1])
         starts = [e for e in events if "pinned_time" in e]
         ends = [e for e in events if "unpinned_time" in e]
+        if mode in ("baseline", "repeat") and starts:
+            raise ValueError(f"{folder}: baseline pinned cache blocks")
         if len(starts) != len(ends) or len(starts) > 1:
             raise ValueError(f"{folder}: unmatched pins")
         if starts and (starts[0]["ttl_rule"] != mode or
@@ -44,7 +48,8 @@ def check(group, mode):
         pins += len(starts)
     return dict(accelerator=info["accelerator"], engine=info["vllm_fork_commit"],
                 project=info["hpml_team10_commit"], image=info["base_image_digest"],
-                policy=mode, requests=6, pins=pins, releases=pins, return_hits=hits,
+                policy=mode, batch_invariant=info.get("batch_invariant", False),
+                requests=6, pins=pins, releases=pins, return_hits=hits,
                 token_sha256=hashlib.sha256(json.dumps(tokens).encode()).hexdigest())
 
 
