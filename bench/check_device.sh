@@ -17,6 +17,6 @@ for mode in baseline always_hold cost_release; do
     --num-gpu-blocks-override 1591 "${args[@]}"
   python3 bench/scripts/check_tokens.py "$root/$mode/tokens.json" "${reference[@]}"
   serve stop
-  gcloud storage rsync --recursive "$root" "gs://hpml-team10/results/runs/$name"
+  gcloud storage rsync --recursive "$root" "${TEAM10_BUCKET:-gs://hpml-team10}/results/runs/$name"
 done
 echo "Device probes passed on $ACCELERATOR"

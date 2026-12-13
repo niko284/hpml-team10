@@ -4,6 +4,7 @@ import csv
 import contextlib
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -13,6 +14,7 @@ from policies import configure_policy
 
 ROOT = Path(__file__).resolve().parents[2]
 BENCH = ROOT / "bench"
+BUCKET = os.environ.get("TEAM10_BUCKET", "gs://hpml-team10")
 RESULTS = Path("/data/results/runs")
 DEVICES = {"v5e": "v5litepod-1", "l4": "nvidia-l4", "a100": "nvidia-tesla-a100"}
 
@@ -135,7 +137,7 @@ def geometry(flags):
 
 def upload(name):
     run(["gcloud", "storage", "rsync", "--recursive", str(RESULTS / name),
-         "gs://hpml-team10/results/runs/" + name])
+         f"{BUCKET}/results/runs/" + name])
 
 
 @contextlib.contextmanager
@@ -256,7 +258,7 @@ def main():
         claim.write_text(json.dumps({"target": opts.target, "shards": opts.shards,
                                      "jobs": [job[0] for job in scheduled]}, indent=2))
         run(["gcloud", "storage", "cp", "--if-generation-match=0", str(claim),
-             f"gs://hpml-team10/results/runs/{probe_root}/worker.json"])
+             f"{BUCKET}/results/runs/{probe_root}/worker.json"])
         references = {}
         passed = set()
         for item in scheduled:

@@ -1,5 +1,6 @@
-export CLOUDSDK_CORE_PROJECT=hpml-project-514602
-BUCKET=gs://hpml-team10
+export CLOUDSDK_CORE_PROJECT=${TEAM10_PROJECT:-hpml-project-514602}
+BUCKET=${TEAM10_BUCKET:-gs://hpml-team10}
+[[ $BUCKET =~ ^gs://[a-z0-9][a-z0-9._-]+[a-z0-9]$ ]] || { echo "invalid TEAM10_BUCKET" >&2; return 1; }
 
 # Code shipped to every VM (see ship): this repo at HEAD and the vLLM fork at VLLM_REF.
 # Paths default to sibling checkouts of this repo; override with env vars.

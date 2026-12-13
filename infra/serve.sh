@@ -111,6 +111,7 @@ out, model, dev, *args = sys.argv[1:]
 dev = dev == "true"
 json.dump({
     "date": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "host": socket.gethostname(),
+    "storage_bucket": "${TEAM10_BUCKET:-gs://hpml-team10}",
     "device": "$DEVICE", "accelerator": "$ACCELERATOR", "gpu": "$gpu" or None,
     "batch_invariant": "${VLLM_BATCH_INVARIANT:-0}" == "1",
     "gpu_compiler_cache": "${gpu_cache:-}" or None,

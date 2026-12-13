@@ -24,6 +24,6 @@ for config in fa_bf16 triton_bf16 triton_fp8; do
     docker exec -w /data/src/hpml-team10/bench vllm python3 scripts/kv_dtype_check.py \
       --phase "$phase" --out "$out/$phase.json"
     serve stop
-    gcloud storage rsync --recursive "$out" "gs://hpml-team10/results/runs/$name/$config"
+    gcloud storage rsync --recursive "$out" "${TEAM10_BUCKET:-gs://hpml-team10}/results/runs/$name/$config"
   done
 done

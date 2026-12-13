@@ -17,7 +17,7 @@ for mode in baseline repeat always_hold cost_release; do
     --num-gpu-blocks-override 1591 "${args[@]}"
   python3 bench/scripts/check_tokens.py "$root/$mode/tokens.json"
   serve stop
-  gcloud storage rsync --recursive "$root/$mode" "gs://hpml-team10/results/runs/$name/$mode"
+  gcloud storage rsync --recursive "$root/$mode" "${TEAM10_BUCKET:-gs://hpml-team10}/results/runs/$name/$mode"
 done
 for mode in repeat always_hold cost_release; do
   cmp "$root/baseline/tokens.json" "$root/$mode/tokens.json"

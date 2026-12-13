@@ -23,7 +23,7 @@ profile=/data/profiles/$ACCELERATOR.json
 if [[ ! -f $profile ]]; then
   "$bench/profile.sh" || { echo "profiling failed" >&2; exit 1; }
   cp "/data/results/runs/profile_$ACCELERATOR/prefill_profile.json" "$profile"
-  gcloud storage cp "$profile" "gs://hpml-team10/profiles/$ACCELERATOR.json"
+  gcloud storage cp "$profile" "${TEAM10_BUCKET:-gs://hpml-team10}/profiles/$ACCELERATOR.json"
   save >/dev/null 2>&1
 fi
 

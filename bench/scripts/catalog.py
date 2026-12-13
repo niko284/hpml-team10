@@ -39,7 +39,8 @@ def rows():
                                 batch_invariant=info.get("batch_invariant", "") if info["device"] == "gpu" else "",
                                 project=info["hpml_team10_commit"], requests=data["requests_ok"],
                                 summary=(folder / "replay/summary.json").relative_to(ROOT).as_posix(),
-                                raw="gs://hpml-team10/results/runs/" + folder.relative_to(HARDWARE).as_posix())
+                                raw=info.get("storage_bucket", "gs://hpml-team10") + "/results/runs/"
+                                + folder.relative_to(HARDWARE).as_posix())
     for marker in sorted((RESULTS / "simulations").glob("*/*/replay/validated_input.txt")):
         source = marker.read_text().strip()
         path = marker.with_name("summary.json")

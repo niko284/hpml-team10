@@ -8,6 +8,6 @@ source /etc/team10.env
 [[ -z $CACHE ]] || gcloud storage rsync --recursive /data/xla-cache "$CACHE"
 for d in traces results; do
   if [[ -d /data/$d ]] && [[ -n $(ls -A "/data/$d") ]]; then
-    gcloud storage rsync --recursive "/data/$d" "gs://hpml-team10/$d"
+    gcloud storage rsync --recursive "/data/$d" "${TEAM10_BUCKET:-gs://hpml-team10}/$d"
   fi
 done
