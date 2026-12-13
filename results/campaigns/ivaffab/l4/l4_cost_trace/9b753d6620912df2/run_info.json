@@ -1,0 +1,43 @@
+{
+  "date": "2026-12-13T19:07:43+0000",
+  "host": "nb3258-l4-ivaffab.c.hpml-project-514602.internal",
+  "device": "gpu",
+  "accelerator": "nvidia-l4",
+  "gpu": "NVIDIA L4, 580.196.07, 23034 MiB",
+  "batch_invariant": true,
+  "gpu_compiler_cache": "/data/gpu-cache/3f1bb0be1df12b821f086cd89e34bddd1382301a",
+  "gpu_environment": {
+    "PYTHONHASHSEED": "0",
+    "CUBLAS_WORKSPACE_CONFIG": ":4096:8"
+  },
+  "image": "team10/vllm-gpu:3f1bb0be1df1",
+  "image_id": "sha256:1ba6febe081045ddb8778928fd606fe2d879ff92825a0cfd8aee081801b60df1",
+  "base_image": "vllm/vllm-openai@sha256:d825baf9ce4b1b6bfc5ecc7b79880c7e6748c65a72d697ce3d47607aafa84c6e",
+  "base_image_digest": "vllm/vllm-openai@sha256:d825baf9ce4b1b6bfc5ecc7b79880c7e6748c65a72d697ce3d47607aafa84c6e",
+  "dev": true,
+  "vllm_fork_commit": "3f1bb0be1df12b821f086cd89e34bddd1382301a",
+  "vllm_base_commit": "7b77ed581d92fa14e34ab43344837bb1ca1b4257",
+  "tpu_inference_fork_commit": null,
+  "hpml_team10_commit": "affaef71eceeb76c841fb170d6f890cfcffe9cdd",
+  "model": "Qwen3-4B",
+  "serve_args": [
+    "--served-model-name",
+    "Qwen3-4B",
+    "--port",
+    "8000",
+    "--enable-prefix-caching",
+    "--enable-prompt-tokens-details",
+    "--generation-config",
+    "vllm",
+    "--max-model-len",
+    "16384",
+    "--block-size",
+    "32",
+    "--num-gpu-blocks-override",
+    "1591",
+    "--scheduling-policy",
+    "continuum",
+    "--additional-config",
+    "{\"continuum\":{\"ttl\":\"static\",\"history\":\"/data/src/hpml-team10/bench/data/tool_history/trace.json\"}}"
+  ]
+}
