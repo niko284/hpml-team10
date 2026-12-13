@@ -91,5 +91,64 @@
         "engine": "3f1bb0be1df12b821f086cd89e34bddd1382301a"
       }
     }
+  },
+  {
+    "prefix": "gs://hpml-team10/results/runs/ruaffabprobe_nvidia-l4",
+    "accepted": false,
+    "measurements": 0,
+    "checks": {
+      "always_hold": {
+        "output_sha256": "e7394d6d1981c9e03e885bb90cab3d4595a2a5f7ee5b052d92740f299ee321a3",
+        "differing_requests": [
+          0,
+          1
+        ],
+        "project": "affaef71eceeb76c841fb170d6f890cfcffe9cdd",
+        "engine": "3f1bb0be1df12b821f086cd89e34bddd1382301a"
+      },
+      "baseline": {
+        "output_sha256": "325916efbb5afa9830fe4ab9904eda433893ce7b20fcd2f8384018389e198d96",
+        "differing_requests": [],
+        "project": "affaef71eceeb76c841fb170d6f890cfcffe9cdd",
+        "engine": "3f1bb0be1df12b821f086cd89e34bddd1382301a"
+      },
+      "cost_release": {
+        "output_sha256": "e7394d6d1981c9e03e885bb90cab3d4595a2a5f7ee5b052d92740f299ee321a3",
+        "differing_requests": [
+          0,
+          1
+        ],
+        "project": "affaef71eceeb76c841fb170d6f890cfcffe9cdd",
+        "engine": "3f1bb0be1df12b821f086cd89e34bddd1382301a"
+      },
+      "repeat": {
+        "output_sha256": "325916efbb5afa9830fe4ab9904eda433893ce7b20fcd2f8384018389e198d96",
+        "differing_requests": [],
+        "project": "affaef71eceeb76c841fb170d6f890cfcffe9cdd",
+        "engine": "3f1bb0be1df12b821f086cd89e34bddd1382301a"
+      }
+    }
+  },
+  {
+    "prefix": "gs://hpml-team10/results/runs/rt200bb/l4/checks-0",
+    "accepted": false,
+    "measurements": 0,
+    "checks": {
+      "7a349d464739788e": {
+        "output_sha256": "325916efbb5afa9830fe4ab9904eda433893ce7b20fcd2f8384018389e198d96",
+        "differing_requests": [
+          0,
+          1
+        ],
+        "project": "200bcff1cef22c91eeb5a4f2a9c2dce11e7db202",
+        "engine": "3f1bb0be1df12b821f086cd89e34bddd1382301a"
+      },
+      "baseline-0": {
+        "output_sha256": "e7394d6d1981c9e03e885bb90cab3d4595a2a5f7ee5b052d92740f299ee321a3",
+        "differing_requests": [],
+        "project": "200bcff1cef22c91eeb5a4f2a9c2dce11e7db202",
+        "engine": "3f1bb0be1df12b821f086cd89e34bddd1382301a"
+      }
+    }
   }
 ]
