@@ -1,0 +1,219 @@
+{
+  "args": {
+    "trace": "/mnt/c/Users/nbala/AppData/Local/Temp/team10-3f1b.jsonl.gz",
+    "base_url": "http://localhost:8000",
+    "model": "/mnt/c/Users/nbala/AppData/Local/Temp/team10-qwen-3f1b",
+    "source": "swebench",
+    "num_sessions": 30,
+    "min_turns": 5,
+    "max_context": 32768,
+    "max_output": null,
+    "concurrency": 5,
+    "session_rate": null,
+    "gap_model": "data/gap_models/tracelab_claude_v0.0.1.json",
+    "gap_seed": 0,
+    "gap_cap": 60.0,
+    "time_scale": 1.0,
+    "seed": 0,
+    "block_size": 16,
+    "tag": "continuum_c5_s0",
+    "warmup": true,
+    "out": "/mnt/c/Users/nbala/Documents/GitHub/hpml-team10/results/calibration/v5e/validation/28f9124890eb16a8/replay",
+    "policy": "continuum",
+    "kappa": null,
+    "prefill_tps": null,
+    "b_halflife": null,
+    "cost_table": null,
+    "pin_ttl": null,
+    "timing_model": "/mnt/c/Users/nbala/Documents/GitHub/hpml-team10/results/calibration/v5e/timing_tpu_v5e.json",
+    "num_gpu_blocks": 3040,
+    "max_num_batched_tokens": 2048,
+    "max_num_seqs": 64,
+    "kv_cache_dtype": "auto",
+    "hash_algo": "sha256",
+    "quiet": true
+  },
+  "manifest": {
+    "date": "2026-12-13T05:12:43-0500",
+    "host": "Nikos",
+    "python": "3.12.16",
+    "argv": [
+      "/mnt/c/Users/nbala/Documents/GitHub/hpml-team10/bench/scripts/sim/simulate.py",
+      "--policy",
+      "continuum",
+      "--out",
+      "/mnt/c/Users/nbala/Documents/GitHub/hpml-team10/results/calibration/v5e/validation/28f9124890eb16a8/replay",
+      "--timing-model",
+      "/mnt/c/Users/nbala/Documents/GitHub/hpml-team10/results/calibration/v5e/timing_tpu_v5e.json",
+      "--quiet",
+      "--source",
+      "swebench",
+      "--num-sessions",
+      "30",
+      "--min-turns",
+      "5",
+      "--max-context",
+      "32768",
+      "--concurrency",
+      "5",
+      "--gap-model",
+      "data/gap_models/tracelab_claude_v0.0.1.json",
+      "--gap-seed",
+      "0",
+      "--gap-cap",
+      "60.0",
+      "--time-scale",
+      "1.0",
+      "--seed",
+      "0",
+      "--block-size",
+      "16",
+      "--tag",
+      "continuum_c5_s0",
+      "--num-gpu-blocks",
+      "3040",
+      "--model",
+      "/mnt/c/Users/nbala/AppData/Local/Temp/team10-qwen-3f1b",
+      "--trace",
+      "/mnt/c/Users/nbala/AppData/Local/Temp/team10-3f1b.jsonl.gz",
+      "--max-num-seqs",
+      "64",
+      "--kv-cache-dtype",
+      "auto"
+    ],
+    "project_git_commit": "0e7e85925ac33363bedeb6ea4b69fb6a0c5c4e2b",
+    "project_git_dirty": false,
+    "trace": {
+      "path": "/mnt/c/Users/nbala/AppData/Local/Temp/team10-3f1b.jsonl.gz",
+      "sha256_content": "facf97c7bc718cb4551af537507cca2d128069df8fe24f8116998f6068caf516"
+    },
+    "gap_model": {
+      "path": "data/gap_models/tracelab_claude_v0.0.1.json",
+      "sha256": "6f6a3ef254302a95612f7ba12d4ec4336268c8c8acb6472062c69ede0c916130",
+      "source": "uw-syfi/TraceLab v0.0.1 syfi_coding_trace.jsonl.gz (CC BY 4.0)"
+    }
+  },
+  "wall_time": 3081.441703442119,
+  "sessions": 30,
+  "requests_ok": 925,
+  "requests_failed": 0,
+  "jct_mean": 480.85658420221375,
+  "jct_p50": 441.735937538441,
+  "jct_p90": 842.1061388236494,
+  "jct_p99": 893.925625392972,
+  "service_mean": 317.20696079270186,
+  "service_p90": 551.7766062517226,
+  "ttft_mean": 5.171635640815676,
+  "ttft_p50": 1.5289492931356108,
+  "ttft_p90": 13.659541502208867,
+  "prompt_tokens": 18917718,
+  "cached_tokens": 13153488,
+  "cache_hit_rate": 0.6952999299386956,
+  "ideal_cache_hit_rate": 0.9651210574129502,
+  "reuse_efficiency": 0.7204276858309132,
+  "prefill_tokens_computed": 5764230,
+  "prefill_amplification": 8.735931982480336,
+  "server_counters_delta": {
+    "prefix_cache_queries": 18917718,
+    "prefix_cache_hits": 13153488,
+    "num_preemptions": 16,
+    "prompt_tokens": 18917718,
+    "generation_tokens": 170995,
+    "request_success": 925
+  },
+  "kv_capacity_tokens": 48640,
+  "kv_demand_mean": 100930.90490181798,
+  "kv_demand_p50": 107630,
+  "kv_demand_p90": 125154,
+  "kv_demand_max": 132876,
+  "pressure_mean": 2.0750597224880343,
+  "pressure_p90": 2.573067434210526,
+  "simulated": {
+    "policy": "continuum",
+    "scheduling_policy": "continuum",
+    "additional_config": {
+      "continuum": {
+        "ttl": "static",
+        "static_ttl": 2
+      }
+    },
+    "timing_model": "/mnt/c/Users/nbala/Documents/GitHub/hpml-team10/results/calibration/v5e/timing_tpu_v5e.json",
+    "timing_model_meta": {
+      "calibration_runs": [
+        "/mnt/c/Users/nbala/Documents/GitHub/hpml-team10/results/raw/calf076a/v5e/tpu_calib/4a4b83c409d638bc",
+        "/mnt/c/Users/nbala/Documents/GitHub/hpml-team10/results/raw/calf076a/v5e/tpu_calib/d396ca6c35883af8"
+      ],
+      "features": {
+        "exec": [
+          "const",
+          "tokens_padded_k",
+          "prefill_attn_Mpairs",
+          "decode_kv_k",
+          "reqs_10"
+        ],
+        "sched": [
+          "const",
+          "scheduled_10",
+          "waiting_10",
+          "pinned_10",
+          "new_prompt_kblocks"
+        ],
+        "update": [
+          "const",
+          "scheduled_10",
+          "finished"
+        ],
+        "gap": [
+          "const",
+          "added",
+          "added_prompt_10k"
+        ],
+        "frontend": [
+          "const_s",
+          "per_10k_prompt_tokens_s"
+        ]
+      },
+      "units": "seconds",
+      "fit_report": [
+        "### In-sample (fit on all calibration runs)",
+        "- 4a4b83c409d638bc: 110333 steps; exec R\u00b2 0.999; per-step |err| xla 0.8% (n=110258); busy time actual 3320.4 s vs model 3310.9 s (-0.29%)",
+        "- d396ca6c35883af8: 52957 steps; exec R\u00b2 0.999; per-step |err| xla 1.2% (n=52902); busy time actual 1404.7 s vs model 1414.1 s (+0.67%)",
+        "### Leave-one-run-out: fit without 4a4b83c409d638bc, test on it",
+        "- 4a4b83c409d638bc: 110333 steps; exec R\u00b2 0.999; per-step |err| xla 1.2% (n=110258); busy time actual 3320.4 s vs model 3287.9 s (-0.98%)",
+        "### Leave-one-run-out: fit without d396ca6c35883af8, test on it",
+        "- d396ca6c35883af8: 52957 steps; exec R\u00b2 0.999; per-step |err| xla 1.4% (n=52902); busy time actual 1404.7 s vs model 1420.4 s (+1.12%)",
+        "- frontend fe_in: median 4.8 ms, p90 7.8 ms",
+        "- frontend first: median 7.6 ms, p90 13.0 ms",
+        "- frontend last: median 1.6 ms, p90 4.2 ms"
+      ],
+      "frontend_in": [
+        0.0011135854724083777,
+        0.0024354865029237124
+      ],
+      "setup_idle_engine": [
+        0.006739091253910366,
+        0.0015117450029618015
+      ],
+      "n_idle_adds": 135,
+      "block_size": 16
+    },
+    "cost_ttl": null,
+    "engine_steps": 96455,
+    "sim_seconds": 28.006773710250854,
+    "continuum_events": {
+      "Request_arrival_time": 925,
+      "waiting_to_running": 925,
+      "Request_departure_time": 925,
+      "pinned_time": 256,
+      "ttl": 895,
+      "ttl_rule": 895,
+      "ttl_source": 895,
+      "tool": 840,
+      "unpinned_time": 256,
+      "mean_latency": 818,
+      "not_pinned_time": 639,
+      "Request_evicted_from_running_queue_time": 16,
+      "evicted_to_running": 16
+    }
+  }
+}

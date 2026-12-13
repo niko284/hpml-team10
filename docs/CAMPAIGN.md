@@ -23,7 +23,9 @@ Each run records its project commit, server arguments, engine and image in `run_
 | `calf076a` | Two v5e calibration and six held-out jobs. The 32k TPU-Inference settings use 16-token blocks and a 64-sequence limit after a failed 256-sequence smoke test. |
 | `uni009df` | Original L4 group, one worker |
 | `prof0f5a_v5litepod-1` | Newly measured prefill profile. The exact replays retain their historical policy inputs. |
-| `bucket0f5as0`, `bucket0f5as1` | Separate request-bucket probes. The 256 request slots require a different block size, 64 tokens. Keep these outside the calibration fit. |
+| `bucket0e7es0`, `bucket0e7es1` | Separate request-bucket probes. The 256 request slots require a different block size, 64 tokens. Keep these outside the calibration fit. |
+
+The initial bucket attempts under bucket0f5a were excluded. The corrected client opens a new connection per request and allows the largest trial of 130 requests. Both seeds ran 575 trials, including observed 130-way decode steps. The prefill profile had 63 cold and 31 warm points. The production calibration used the two synchronous 32k replays alone. [Calibration sources](../results/calibration/v5e/sources.json) records all eight IDs. [Validation output](../results/calibration/v5e/validation.json) covers the other six, including all 5,427 request pairs.
 
 ## Audit and retrieve
 

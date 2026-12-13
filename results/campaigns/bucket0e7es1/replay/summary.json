@@ -1,0 +1,46 @@
+{
+ "args": {
+  "run": "/data/results/runs/bucket0e7es1",
+  "analyze": false,
+  "timing_model": null,
+  "base_url": "http://localhost:8000",
+  "model": "Qwen3-4B",
+  "block_size": 64,
+  "max_num_seqs": 256,
+  "ctx": [
+   128,
+   1024,
+   4096
+  ],
+  "decode_tokens": 64,
+  "mix_ctx": 256,
+  "mix_decode_tokens": 300,
+  "reps": 5,
+  "fill": 0.85,
+  "seed": 1,
+  "dry_run": false
+ },
+ "manifest": {
+  "date": "2026-12-13T09:13:12+0000",
+  "host": "t1v-n-749115e1-w-0",
+  "python": "3.12.16",
+  "argv": [
+   "scripts/tpu_bucket_bench.py",
+   "--run",
+   "/data/results/runs/bucket0e7es1",
+   "--seed",
+   "1",
+   "--block-size",
+   "64",
+   "--max-num-seqs",
+   "256"
+  ],
+  "project_git_commit": "0e7e85925ac33363bedeb6ea4b69fb6a0c5c4e2b",
+  "project_git_dirty": false
+ },
+ "kv_capacity_tokens": 48640,
+ "trials": 575,
+ "requests": 17636,
+ "mixed_skipped_n": [],
+ "wall_time": 2221.6237404346466
+}
