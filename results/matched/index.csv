@@ -8,7 +8,7 @@ v5e,continuum,3,reused,results/campaigns/unidab71a/v5e/v5e_noise_r3/5cc4a98118f7
 v5e,cost,1,reused,results/campaigns/unidab71a/v5e/v5e_noise_r1/ee9a915dfce49e6d/replay/summary.json,gs://hpml-team10/results/runs/unidab71a/v5e/v5e_noise_r1/ee9a915dfce49e6d
 v5e,cost,2,reused,results/campaigns/unidab71a/v5e/v5e_noise_r2/d34aec7065c6c346/replay/summary.json,gs://hpml-team10/results/runs/unidab71a/v5e/v5e_noise_r2/d34aec7065c6c346
 v5e,cost,3,reused,results/campaigns/unidab71a/v5e/v5e_noise_r3/15c9364a1ad187ae/replay/summary.json,gs://hpml-team10/results/runs/unidab71a/v5e/v5e_noise_r3/15c9364a1ad187ae
-v5e,always_hold,1,outstanding,,
+v5e,always_hold,1,verified,results/matched/runs/mtfirsta/always_hold/r1/replay/summary.json,gs://hpml-team10/results/runs/mtfirsta/always_hold/r1
 v5e,always_hold,2,outstanding,,
 v5e,always_hold,3,outstanding,,
 v5e,bnow,1,outstanding,,

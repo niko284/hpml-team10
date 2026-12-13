@@ -10,6 +10,17 @@
     "summary": "results/campaigns/ivaffab/l4/l4_cost_tracelab/d8c0797f69f7fdee/replay/summary.json",
     "workload": "fd658370d364b529c2d6b308404cb7e15eaeb083164e7478155da9dd80998fdd"
   },
+  "v5e/always_hold/1": {
+    "engine": "3f1bb0be1df12b821f086cd89e34bddd1382301a",
+    "image": "vllm/vllm-tpu@sha256:86b343daa7245585b18b93aeeb8d1945d796aa0a0136cd546c92fbb569f27ac1",
+    "pins": 488,
+    "project": "6e3982c57dc7435a50589a6e6376df73926c2cd7",
+    "raw": "gs://hpml-team10/results/runs/mtfirsta/always_hold/r1",
+    "reused": false,
+    "source": "1ce869a4bfa96aa013dc4f3545ea2e590b3ac00575812c99d20aa58fb22d0c2a",
+    "summary": "results/matched/runs/mtfirsta/always_hold/r1/replay/summary.json",
+    "workload": "fd658370d364b529c2d6b308404cb7e15eaeb083164e7478155da9dd80998fdd"
+  },
   "v5e/baseline/1": {
     "engine": "3f1bb0be1df12b821f086cd89e34bddd1382301a",
     "image": "vllm/vllm-tpu@sha256:86b343daa7245585b18b93aeeb8d1945d796aa0a0136cd546c92fbb569f27ac1",
