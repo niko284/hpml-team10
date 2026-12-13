@@ -9,7 +9,7 @@ output=${4:?output root}
 model=${5:?model configuration directory or HF model ID}
 workers=${WORKERS:-4}
 [[ $workers =~ ^[1-9][0-9]*$ ]]
-if [[ $profile == tpu_v5e ]]; then
+if [[ $profile == tpu_v5e || $profile == l4 ]]; then
   test -s "$calibration/sources.json"
   test -s "$calibration/validation.json"
 fi

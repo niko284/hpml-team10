@@ -22,7 +22,8 @@ def signature(key, cmd):
 
 def commands(opts):
     configs = json.loads((BENCH.parent / "configs/original_runs.json").read_bytes())
-    keys = sorted(k for k, v in configs.items() if v["device"] == opts.profile
+    original = "rtx5080" if opts.profile == "l4" else opts.profile
+    keys = sorted(k for k, v in configs.items() if v["device"] == original
                   and "timing_model" in v["args"])
     for key in keys[opts.worker::opts.shards]:
         run = configs[key]
@@ -35,7 +36,10 @@ def commands(opts):
             a["prefill_tps"] = 5800  # original RTX 5080 default
         for option in ("timing_model", "cost_table"):
             if a.get(option):
-                a[option] = str(opts.calibration / Path(a[option]).name)
+                filename = Path(a[option]).name
+                if opts.profile == "l4":
+                    filename = filename.replace("rtx5080", "l4")
+                a[option] = str(opts.calibration / filename)
         if opts.execute and opts.profile == "tpu_v5e":
             timing = json.loads(Path(a["timing_model"]).read_bytes())
             padding = timing["padding"]
@@ -55,7 +59,7 @@ def commands(opts):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("profile", choices=["tpu_v5e", "rtx5080", "a100"])
+    p.add_argument("profile", choices=["tpu_v5e", "rtx5080", "l4", "a100"])
     p.add_argument("--traces", type=Path, required=True)
     p.add_argument("--calibration", type=Path, required=True)
     p.add_argument("--output", type=Path, required=True)

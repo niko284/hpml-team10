@@ -67,6 +67,10 @@ def server_flags(r, cfg, tpu_max_seqs=None):
         policy = "continuum" if "--scheduling-policy" in flags else "baseline"
     if "--block-size" not in args:
         args.extend(["--block-size", str(cfg["args"]["block_size"])])
+    if r["suite"] in ("exp1", "calib"):
+        for option, value in (("--max-num-batched-tokens", "2048"), ("--max-num-seqs", "256")):
+            if option not in args:
+                args.extend([option, value])
     if r["suite"] in ("calib", "exp1", "tpu_calib", "tpu_val", "a100_calib", "a100_val"):
         # Keep the preflight, calibration and held-out measurements synchronous
         # to match the simulator. Only calibration records per-step timestamps.
