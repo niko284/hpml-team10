@@ -55,7 +55,7 @@ def claim(prefix, target):
     if target == "l4" and os.environ.get("VLLM_BATCH_INVARIANT") != "1":
         raise ValueError("L4 batch-invariant mode required")
     folder = hw.RESULTS / prefix
-    folder.mkdir(exist_ok=False)
+    folder.mkdir(parents=True, exist_ok=False)
     marker = folder / "worker.json"
     marker.write_text(json.dumps(dict(target=target, prefix=prefix)))
     hw.run(["gcloud", "storage", "cp", "--if-generation-match=0", str(marker),

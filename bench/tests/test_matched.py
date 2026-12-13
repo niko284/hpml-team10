@@ -1,6 +1,8 @@
 """Test the 16K comparison without credentials or accelerators."""
 import sys
 import unittest
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
@@ -9,6 +11,15 @@ from matched_fit import capture_sizes, validate_table
 
 
 class MatchedTest(unittest.TestCase):
+    def test_clean_vm_claim(self):
+        with TemporaryDirectory() as tmp, patch.object(m.hw, "ROOT", Path("/data/src/hpml-team10")), \
+                patch.object(m.hw, "RESULTS", Path(tmp) / "results/runs"), \
+                patch.dict(m.os.environ, ACCELERATOR="v5litepod-1"), patch.object(m.hw, "run") as run:
+            m.claim("test1", "v5e")
+            self.assertIn("--if-generation-match=0", run.call_args.args[0])
+            with self.assertRaises(FileExistsError):
+                m.claim("test1", "v5e")
+
     def test_balanced_grid_and_barrier(self):
         done = {}
         for target in m.TARGETS:
