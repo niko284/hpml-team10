@@ -59,7 +59,13 @@ sync_down() {
     gcloud storage rsync --recursive "$1" "$2"
   fi
 }
-sync_down gs://hpml-team10/hf /data/hf
+model=$(md team10-model || true)
+if [[ -n $model ]]; then
+  mkdir -p "/data/hf/$model"
+  sync_down "gs://hpml-team10/hf/$model" "/data/hf/$model"
+else
+  sync_down gs://hpml-team10/hf /data/hf
+fi
 sync_down gs://hpml-team10/traces /data/traces
 sync_down gs://hpml-team10/profiles /data/profiles   # prefill profiles (<accelerator>.json) for continuum-cost
 [[ -z $CACHE ]] || sync_down "$CACHE" /data/xla-cache

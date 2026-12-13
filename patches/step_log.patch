@@ -1,0 +1,115 @@
+diff --git a/vllm/v1/engine/core.py b/vllm/v1/engine/core.py
+--- a/vllm/v1/engine/core.py
++++ b/vllm/v1/engine/core.py
+@@ -120,11 +120,39 @@
+ _R = TypeVar("_R")  # Return type for collective_rpc
+ 
+ 
++class _StepLog:
++    """NOTE (project) Per-step timing log for calibrating a simulator.
++    Enabled only when TEAM10_STEP_LOG=<path> is set (JSON lines, appended).
++    Records, per engine step: wall times (time.time(), same clock as the
++    client) before schedule / after schedule / after execute / after
++    update_from_output, and per scheduled request [num_scheduled_tokens,
++    num_computed_tokens before the step, num_tokens, short request id].
++    Also one line per request added to the scheduler (with its short id)."""
++
++    def __init__(self, path: str):
++        import json
++        self._dumps = json.dumps
++        self._f = open(path, "a", buffering=1 << 20)
++        self._n = 0
++        self.ids: dict[str, int] = {}  # request_id -> short id used in step records
++
++    def write(self, rec: dict) -> None:
++        self._f.write(self._dumps(rec, separators=(",", ":")) + "\n")
++        self._n += 1
++        if self._n % 2000 == 0:
++            self._f.flush()
++
++    def close(self) -> None:
++        self._f.flush()
++        self._f.close()
++
++
+ class EngineCore:
+     """Inner loop of vLLM's Engine."""
+ 
+     # Class-level defaults so tests can build an EngineCore with
+     # object.__new__.
++    _step_log: _StepLog | None = None
+     _checkpoint_state = CheckpointState.RUNNING
+     _checkpoint_error: str | None = None
+ 
+@@ -236,6 +264,10 @@
+                 vllm_config.num_hash_lookahead_tokens,
+             )
+ 
++        if path := os.getenv("TEAM10_STEP_LOG"):
++            if self.batch_queue is not None:
++                raise ValueError("step logging requires a synchronous engine without a batch queue")
++            self._step_log = _StepLog(path)
+         self.step_fn = (
+             self.step if self.batch_queue is None else self.step_with_batch_queue
+         )
+@@ -563,6 +595,13 @@
+             )
+ 
+         self.scheduler.add_request(request)
++        log = self._step_log
++        if log is not None:
++            i = len(log.ids)
++            log.ids[request.request_id] = i
++            log.write({"add": time.time(), "i": i, "id": request.request_id,
++                       "job": request.job_id, "arr": request.arrival_time,
++                       "p": request.num_prompt_tokens, "max": request.max_tokens})
+         if request.abort_immediately:
+             # Immediately abort so the connector's request_finished hook runs
+             # to free any pre-admission KV-transfer resources.
+@@ -681,7 +720,16 @@
+         # or finished and not yet removed from the batch.
+         if not self.scheduler.has_requests():
+             return {}, False
++        log = self._step_log
++        if log is not None:
++            t0 = time.time()
+         scheduler_output = self.scheduler.schedule(self._should_throttle_prefills())
++        if log is not None:
++            ts = time.time()
++            batch = []
++            for rid, n in scheduler_output.num_scheduled_tokens.items():
++                req = self.scheduler.requests[rid]
++                batch.append([n, req.num_computed_tokens - n, req.num_tokens, log.ids[rid]])
+         future = self.model_executor.execute_model(scheduler_output, non_block=True)
+         grammar_output = self.scheduler.get_grammar_bitmask(scheduler_output)
+         with (
+@@ -692,12 +740,20 @@
+             if model_output is None:
+                 model_output = self.model_executor.sample_tokens(grammar_output)
+ 
++        if log is not None:
++            tx = time.time()
+         # Before processing the model output, process any aborts that happened
+         # during the model execution.
+         self._process_aborts_queue()
+         engine_core_outputs = self.scheduler.update_from_output(
+             scheduler_output, model_output
+         )
++        if log is not None:
++            log.write({"t0": t0, "ts": ts, "tx": tx, "tu": time.time(), "r": batch,
++                       "new": len(scheduler_output.scheduled_new_reqs),
++                       "res": len(scheduler_output.scheduled_cached_reqs.resumed_req_ids),
++                       "run": len(self.scheduler.running), "wait": len(self.scheduler.waiting),
++                       "pin": len(self.scheduler.pinned_requests)})
+         self._attach_iteration_details(engine_core_outputs, iteration_details)
+         self._attach_weight_version(engine_core_outputs)
+ 
+@@ -839,6 +895,8 @@
+ 
+     def shutdown(self):
+         logger.debug_once("[shutdown] EngineCore: tearing down local resources")
++        if self._step_log is not None:
++            self._step_log.close()
+         self.structured_output_manager.clear_backend()
+         if self.model_executor:
+             self.model_executor.shutdown()

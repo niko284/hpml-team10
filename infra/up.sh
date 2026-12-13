@@ -16,6 +16,10 @@ src=$(ship_all) || { echo "could not ship the code to GCS; nothing was created" 
 metadata="team10-device=$DEVICE,team10-image=$IMAGE,team10-accelerator=$ACCELERATOR"
 metadata+=",team10-src=${src// /;},team10-vllm-base=$VLLM_BASE,team10-vllm-version=$VLLM_BASE_VERSION"
 metadata+=",team10-name=$name"
+if [[ -n ${STAGE_MODEL:-} ]]; then
+  [[ $STAGE_MODEL =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || exit 1
+  metadata+=",team10-model=$STAGE_MODEL"
+fi
 files="startup-script=vm_setup.sh,team10-serve=serve.sh,team10-save=save.sh,team10-fetch-src=fetch_src.sh"
 # AUTORUN="bench/profile.sh" infra/up.sh ...: the VM runs it once after setup, then `save`
 # (log: gs://hpml-team10/results/autorun_<accelerator>[_<AUTORUN_NAME>].log). With AUTODELETE=1
@@ -58,7 +62,12 @@ create_tpu_vm() {
 }
 
 create_gpu_vm() {
+  local extra=()
+  if [[ ${SPOT:-0} == 1 ]]; then
+    extra+=(--provisioning-model=SPOT --no-restart-on-failure)
+  fi
   gcloud compute instances create "$name" \
+    "${extra[@]}" \
     --zone="$ZONE" \
     --machine-type="$MACHINE" \
     --accelerator="type=$ACCELERATOR,count=1" \

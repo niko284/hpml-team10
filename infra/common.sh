@@ -72,6 +72,9 @@ unified_revision() (
   export GIT_INDEX_FILE="$tmp/index"
   git -C "$VLLM_SRC" read-tree "$VLLM_BASE" || exit 1
   git -C "$VLLM_SRC" apply --cached --whitespace=nowarn - < "$ROOT/patches/team10.patch" || exit 1
+  if [[ ${STEP_LOG_BUILD:-0} == 1 ]]; then
+    git -C "$VLLM_SRC" apply --cached - < "$ROOT/patches/step_log.patch" || exit 1
+  fi
   tree=$(git -C "$VLLM_SRC" write-tree) || exit 1
   export GIT_AUTHOR_NAME=Team10 GIT_COMMITTER_NAME=Team10
   export GIT_AUTHOR_EMAIL=team10@localhost GIT_COMMITTER_EMAIL=team10@localhost

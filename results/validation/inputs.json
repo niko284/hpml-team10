@@ -1,0 +1,37 @@
+{
+  "matched": {
+    "counts_and_hash": 1549,
+    "counts_only": 8
+  },
+  "failures": [],
+  "historical_incomplete": {
+    "02120ffae544e397acedc40331f6c14c1bb05d97c5f233207fc0aa41c0808a4d": {
+      "planned": 536,
+      "historical_ok": 535
+    },
+    "1c2a743c1b8ab8d7b049dfaab442a5742c2243aad9aa46c08f8c7d90bbab8096": {
+      "planned": 874,
+      "historical_ok": 871
+    },
+    "4585a5dd063f8e716c76ef9f2ba5f8b87a43528adce21e6d75b929d3ccc4f606": {
+      "planned": 1320,
+      "historical_ok": 1299
+    },
+    "8764846029fdf7dda3bf26eb316cd4bcfc912cfab645426c942d507098c2d984": {
+      "planned": 536,
+      "historical_ok": 535
+    },
+    "9a2e75ffc6c459365b46d38b3c6642afc7fcc4c3e5ead6ba0b12992217d9f492": {
+      "planned": 938,
+      "historical_ok": 929
+    },
+    "9a763401ad2bb2d03326b1a13ebb837febc53378c6fa427032a29ba78d57ef6f": {
+      "planned": 884,
+      "historical_ok": 882
+    }
+  },
+  "traces": {
+    "sessions": "facf97c7bc718cb4551af537507cca2d128069df8fe24f8116998f6068caf516",
+    "codex": "279f943109ef4c0aeaf41b1b0fd43187fcaa48f1f04a62b1d30a3864d80178f6"
+  }
+}
