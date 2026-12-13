@@ -79,6 +79,12 @@ else
   if $dev; then
     image=team10/vllm-gpu:${fork:0:12}
     docker image inspect "$image" &>/dev/null || { echo "--dev: no $image (built by fetch-src when the fork is shipped)" >&2; exit 1; }
+    # Share compiled kernels between fresh processes on this VM only.
+    # Never carry prefix-cache contents or scheduler state across runs.
+    gpu_cache="/data/gpu-cache/$fork"
+    device_args+=(-e "VLLM_CACHE_ROOT=$gpu_cache/vllm"
+                  -e "TORCHINDUCTOR_CACHE_DIR=$gpu_cache/inductor"
+                  -e "TRITON_CACHE_DIR=$gpu_cache/triton")
   fi
 fi
 
@@ -107,6 +113,7 @@ json.dump({
     "date": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "host": socket.gethostname(),
     "device": "$DEVICE", "accelerator": "$ACCELERATOR", "gpu": "$gpu" or None,
     "batch_invariant": "${VLLM_BATCH_INVARIANT:-0}" == "1",
+    "gpu_compiler_cache": "${gpu_cache:-}" or None,
     "image": "$image", "image_id": "$(docker image inspect -f '{{.Id}}' "$image" 2>/dev/null)",
     "base_image": "$IMAGE",
     "base_image_digest": "$(docker image inspect -f '{{index .RepoDigests 0}}' "$IMAGE" 2>/dev/null)",
