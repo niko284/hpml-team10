@@ -72,7 +72,7 @@ if [[ $DEVICE == tpu ]]; then
     (( ${#mounts[@]} )) || { echo "--dev: no forks in /data/src (shipped by infra/up.sh / infra/sync.sh)" >&2; exit 1; }
   fi
 else
-  device_args=(--gpus all --ipc=host)
+  device_args=(--gpus all --ipc=host -e PYTHONHASHSEED=0 -e CUBLAS_WORKSPACE_CONFIG=:4096:8)
   if [[ ${VLLM_BATCH_INVARIANT:-0} == 1 ]]; then
     device_args+=(-e VLLM_BATCH_INVARIANT=1)
   fi
@@ -114,6 +114,7 @@ json.dump({
     "device": "$DEVICE", "accelerator": "$ACCELERATOR", "gpu": "$gpu" or None,
     "batch_invariant": "${VLLM_BATCH_INVARIANT:-0}" == "1",
     "gpu_compiler_cache": "${gpu_cache:-}" or None,
+    "gpu_environment": {"PYTHONHASHSEED":"0","CUBLAS_WORKSPACE_CONFIG":":4096:8"} if "$DEVICE" == "gpu" else None,
     "image": "$image", "image_id": "$(docker image inspect -f '{{.Id}}' "$image" 2>/dev/null)",
     "base_image": "$IMAGE",
     "base_image_digest": "$(docker image inspect -f '{{index .RepoDigests 0}}' "$IMAGE" 2>/dev/null)",
