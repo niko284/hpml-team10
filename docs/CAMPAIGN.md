@@ -54,3 +54,17 @@ python bench/scripts/catalog.py
 ```
 
 The simulated pressure points keep the original block counts. Their 64-sequence limit follows the new calibration. The historical table named nopad uses 16-token spacing and unpadded request counts. GPU substitutes require their own calibration and explicit device labels. A missing accelerator cannot supply a new timing model.
+
+## L4 substitutions
+
+For an interrupted standard L4 campaign, pass a fresh name and the remaining 16-character source IDs to `bash bench/run_l4.sh`. With no IDs the runner schedules the entire original L4 group. The repeated baseline gate applies to every VM.
+
+The former RTX 5080 workloads have separate suite names. Use `--suite calib exp1` on an L4 built with step logging and `--suite pilot test_continuum test_experiment test_gapmodel` for the other 12 jobs. The calibration and validation configuration uses synchronous scheduling, 32-token blocks, a 2,048-token step budget, 256 sequence slots and FP8 KV. The L4 calibration reads CUDA graph sizes directly from each server log. Run the following commands only after checking all 14 calibration and held-out runs. L4_DIR must contain the downloaded calib and exp1 folders.
+
+```bash
+python bench/scripts/sim/calibrate_l4.py --root "$L4_DIR" \
+  --trace "$TRACES/sessions.jsonl.gz" --model "$MODEL" --out "$L4_FIT"
+WORKERS=4 bash bench/run_sim.sh l4 "$TRACES" "$L4_FIT" results/simulations "$MODEL"
+```
+
+These simulations use the original RTX workload grid with the L4 timing model. Report them as L4 simulations. Use the indexed project commit to reproduce a completed simulation group because the resume check includes the source files and command line.

@@ -218,6 +218,7 @@ def main():
     ap.add_argument("--max-num-batched-tokens", type=int, default=2048, help="tpu: server step budget")
     ap.add_argument("--max-num-seqs", type=int, default=256, help="tpu: server max_num_seqs")
     ap.add_argument("--bucket-padding-gap", type=int, default=0, help="tpu: VLLM_TPU_BUCKET_PADDING_GAP")
+    ap.add_argument("--capture-sizes", type=int, nargs="+", help="CUDA graph sizes recorded by the server")
     args = ap.parse_args()
     global BS, PAD
     BS = args.block_size
@@ -226,6 +227,8 @@ def main():
         spec = tpu_padding_spec(args.max_num_batched_tokens, args.max_num_seqs,
                                 args.bucket_padding_gap)
         print("TPU token buckets:", spec["token_buckets"])
+    elif args.capture_sizes:
+        spec = dict(kind="cuda_graph", capture_sizes=args.capture_sizes)
     PAD = Padding(spec)
     runs = [load_run(d) for d in args.runs]
     for run in runs:

@@ -17,10 +17,18 @@ import campaign
 from audit_campaign import audit
 import replay
 import tpu_bucket_bench as bucket
+from sim.timing import Padding
 from sim.validate import check_workload, run_identity
 
 
 class CampaignTests(unittest.TestCase):
+    def test_observed_graph_sizes(self):
+        pad = Padding(dict(kind="cuda_graph", capture_sizes=[1, 2, 256, 272, 512]))
+        self.assertEqual(pad.pad(257, 3), ("graph", 272, 3))
+        self.assertEqual(pad.pad(513, 3), ("eager", 513, 3))
+        with self.assertRaises(ValueError):
+            Padding(dict(kind="cuda_graph", capture_sizes=[2, 1]))
+
     def test_partition_and_flags(self):
         parser = replay.workload_args(argparse.ArgumentParser())
         parser.add_argument("--settle", type=float)

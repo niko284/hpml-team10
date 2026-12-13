@@ -59,7 +59,13 @@ def pick_prompts(trace, sources, per_source, target_len, seed):
 def post(base, body):
     r = requests.post(f"{base}/v1/completions", json=body, timeout=1800)
     r.raise_for_status()
-    return r.json()
+    data = r.json()
+    usage = data["usage"]
+    if usage["prompt_tokens"] != len(body["prompt"]):
+        raise ValueError("prompt token count differs")
+    if body.get("ignore_eos") and usage["completion_tokens"] != body["max_tokens"]:
+        raise ValueError("incomplete decode")
+    return data
 
 
 def reset(base):
@@ -69,6 +75,8 @@ def reset(base):
 def measure(args):
     base, model = args.base_url, args.model
     prompts = pick_prompts(args.trace, args.sources, args.per_source, args.target_len, args.seed)
+    if len(prompts) != len(args.sources) * args.per_source:
+        raise ValueError("missing test prompts")
     post(base, {"model": model, "prompt": list(range(1000, 2000)), "max_tokens": 16})  # warmup
     res = []
     for p in prompts:
@@ -88,13 +96,17 @@ def quality(base, model, ids, rec, args):
     j = post(base, {"model": model, "prompt": ids, "max_tokens": 1, "temperature": 0.0,
                     "prompt_logprobs": 0})
     lps = [next(iter(d.values()))["logprob"] for d in j["choices"][0]["prompt_logprobs"][1:]]
+    if len(lps) != len(ids) - 1:
+        raise ValueError("missing teacher-forced prompt scores")
     rec["nll_mean"] = -statistics.mean(lps)
     rec["nll_last_half"] = -statistics.mean(lps[len(lps) // 2:])  # long-range context
     rec["prompt_logprobs"] = [round(x, 4) for x in lps] if args.keep_logprobs else None
     # quality: greedy continuation
     j = post(base, {"model": model, "prompt": ids, "max_tokens": args.greedy_tokens,
-                    "temperature": 0.0, "return_tokens_as_token_ids": True, "logprobs": 0})
-    rec["greedy_tokens"] = j["choices"][0]["logprobs"]["tokens"]
+                    "temperature": 0.0, "return_token_ids": True})
+    rec["greedy_tokens"] = j["choices"][0]["token_ids"]
+    if not rec["greedy_tokens"] or len(rec["greedy_tokens"]) != j["usage"]["completion_tokens"]:
+        raise ValueError("missing generated token IDs")
     rec["greedy_text"] = j["choices"][0]["text"]
     print(f"{rec['source']:<9} {len(ids):>6} tok  nll {rec['nll_mean']:.4f}", flush=True)
 

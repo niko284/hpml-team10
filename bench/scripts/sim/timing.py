@@ -1,4 +1,4 @@
-"""Timing model of the real stack (vLLM 0.10.2 + Continuum, Qwen3-4B), per accelerator.
+"""Timing model of the Qwen3-4B serving stack, fitted separately for each accelerator.
 
 The simulator runs vLLM's real scheduler and KV-cache manager; only *time* is modeled:
 
@@ -84,6 +84,11 @@ class Padding:
         self.kind = spec["kind"]
         if self.kind not in DEFAULT_REGIMES:
             raise ValueError(f"unknown padding kind {self.kind!r}")
+        if self.kind == "cuda_graph":
+            self.capture = spec.get("capture_sizes", CAPTURE_SIZES)
+            if not self.capture or sorted(set(self.capture)) != self.capture or self.capture[0] <= 0:
+                raise ValueError("invalid CUDA graph sizes")
+            spec.setdefault("regimes", [[self.capture[-1], "graph"], [None, "eager"]])
         if self.kind == "tpu":
             self.buckets = spec.get("token_buckets") or tpu_token_buckets(
                 spec["max_num_batched_tokens"], spec.get("bucket_padding_gap", 0))
@@ -95,7 +100,7 @@ class Padding:
     def pad(self, T, n_reqs):
         """(regime, padded token count, padded request count) of a step."""
         if self.kind == "cuda_graph":
-            Tpad = CAPTURE_SIZES[bisect.bisect_left(CAPTURE_SIZES, T)] if T <= MAX_CAPTURE else T
+            Tpad = self.capture[bisect.bisect_left(self.capture, T)] if T <= self.capture[-1] else T
             Rpad = n_reqs
         else:
             i = bisect.bisect_left(self.buckets, T)
