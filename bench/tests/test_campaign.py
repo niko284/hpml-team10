@@ -14,6 +14,7 @@ from aiohttp.test_utils import TestClient, TestServer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import campaign
+from catalog import check_hardware
 from audit_campaign import audit
 import replay
 import tpu_bucket_bench as bucket
@@ -22,6 +23,19 @@ from sim.validate import check_workload, run_identity
 
 
 class CampaignTests(unittest.TestCase):
+    def test_catalog_requires_measured_device_and_full_count(self):
+        cfg = dict(device="rtx5080", planned_requests=8, requests=7,
+                   sessions=2, trace_sha256="trace")
+        info = dict(accelerator="nvidia-l4", dev=True, vllm_fork_commit="engine")
+        meta = dict(source="test", validated_requests=8)
+        data = dict(requests_failed=0, requests_ok=8, sessions=2,
+                    manifest={"trace": {"sha256_content": "trace"}})
+        check_hardware(cfg, info, meta, data)
+        with self.assertRaises(ValueError):
+            check_hardware(cfg, dict(info, accelerator="rtx5080"), meta, data)
+        with self.assertRaises(ValueError):
+            check_hardware(cfg, info, dict(meta, validated_requests=7), dict(data, requests_ok=7))
+
     def test_observed_graph_sizes(self):
         pad = Padding(dict(kind="cuda_graph", capture_sizes=[1, 2, 256, 272, 512]))
         self.assertEqual(pad.pad(257, 3), ("graph", 272, 3))
