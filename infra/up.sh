@@ -40,7 +40,7 @@ create_tpu_vm() {
   local allocation=(--provisioning-model=flex-start --max-run-duration="$duration")
   if [[ ${SPOT:-0} == 1 || ${TPU_STANDARD:-0} == 1 ]]; then
     [[ ${AUTODELETE:-0} == 1 && -n ${AUTORUN:-} && $duration =~ ^[1-9][0-9]*h$ ]] || return 1
-    allocation=(--valid-until-duration=20m)
+    allocation=(--valid-until-duration="${TPU_QUEUE_WAIT:-20m}")
     if [[ ${SPOT:-0} == 1 ]]; then
       allocation+=(--provisioning-model=spot)
     fi
