@@ -1,6 +1,8 @@
 """Partition measured configurations and run a single worker on the matching VM."""
 import argparse
 import csv
+import contextlib
+import hashlib
 import json
 import re
 import subprocess
@@ -95,6 +97,53 @@ def run(cmd):
     subprocess.run(cmd, check=True)
 
 
+def preflight(name, flags, reference=None):
+    """Probe on a separate server to keep measured jobs free of learned state."""
+    out = RESULTS / name
+    if out.exists():
+        raise FileExistsError(out)
+    try:
+        run(["serve", "--dev", "--bg", "--run", name, "Qwen3-4B", *flags])
+        tokens = out / "tokens.json"
+        run([sys.executable, str(BENCH / "scripts/check_tokens.py"), str(tokens),
+             *([str(reference)] if reference else [])])
+        if reference is None:
+            run(["docker", "exec", "-w", str(BENCH), "vllm", "python3", "scripts/replay.py",
+                 "--trace", "/data/traces/qwen3/sessions.jsonl.gz", "--time-scale", "0",
+                 "--num-sessions", "2", "--concurrency", "2", "--max-output", "4",
+                 "--out", str(out / "smoke")])
+    finally:
+        run(["serve", "stop"])
+    return tokens
+
+
+def geometry(flags):
+    return flags[:flags.index("--scheduling-policy")] if "--scheduling-policy" in flags else flags
+
+
+def upload(name):
+    run(["gcloud", "storage", "rsync", "--recursive", str(RESULTS / name),
+         "gs://hpml-team10/results/runs/" + name])
+
+
+@contextlib.contextmanager
+def utilization(out, target):
+    if target == "v5e":
+        yield
+        return
+    with (out / "gpu.csv").open("x") as stream:
+        proc = subprocess.Popen(
+            ["nvidia-smi", "--query-gpu=timestamp,utilization.gpu,memory.used,memory.total",
+             "--format=csv,nounits", "--loop=2"], stdout=stream)
+        try:
+            yield
+            if proc.poll() is not None:
+                raise RuntimeError("GPU monitor exited early")
+        finally:
+            proc.terminate()
+            proc.wait(timeout=10)
+
+
 def execute(name, row, cfg, flags, target):
     out = RESULTS / name
     if out.exists():
@@ -117,18 +166,27 @@ def execute(name, row, cfg, flags, target):
             row = {**row, "status": "changed-config", "device": DEVICES[target],
                    "notes": notes}
         (out / "origin.json").write_text(json.dumps(row, indent=2))
-        run(["docker", "exec", "-w", str(BENCH), "vllm", "python3", "scripts/replay.py",
-             "--out", str(out / "replay"), *replay_flags(cfg["args"])])
+        with utilization(out, target):
+            run(["docker", "exec", "-w", str(BENCH), "vllm", "python3", "scripts/replay.py",
+                 "--out", str(out / "replay"), *replay_flags(cfg["args"])])
         summary = json.loads((out / "replay/summary.json").read_bytes())
         if (summary["requests_failed"] or summary["sessions"] != cfg["sessions"]
                 or summary["requests_ok"] != cfg.get("planned_requests", cfg["requests"])
                 or summary["manifest"]["trace"]["sha256_content"] != cfg["trace_sha256"]):
             raise RuntimeError("replay does not match the validated trace")
+        if "--num-gpu-blocks-override" in flags:
+            expected = int(flags[flags.index("--num-gpu-blocks-override") + 1]) * cfg["args"]["block_size"]
+            if summary["kv_capacity_tokens"] != expected:
+                raise RuntimeError("unexpected cache capacity")
     finally:
         run(["serve", "stop"])
         if out.exists():
-            run(["gcloud", "storage", "rsync", "--recursive", str(out),
-                 "gs://hpml-team10/results/runs/" + name])
+            upload(name)
+    if calibration and not (out / "engine_steps.jsonl").stat().st_size:
+        raise RuntimeError("no calibration steps")
+    (out / "complete.json").write_text(json.dumps({"source": row["summary_sha256"],
+                                                   "validated_requests": summary["requests_ok"]}))
+    upload(name)
 
 
 def main():
@@ -161,7 +219,31 @@ def main():
     if opts.execute:
         if not re.fullmatch("[a-zA-Z0-9][a-zA-Z0-9_-]*", opts.execute):
             parser.error("invalid campaign name")
+        if ROOT != Path("/data/src/hpml-team10"):
+            parser.error("execute on a provisioned VM")
+        if f"ACCELERATOR={DEVICES[opts.target]}" not in Path("/etc/team10.env").read_text().splitlines():
+            parser.error("wrong VM for campaign")
+        probe_root = f"{opts.execute}/{opts.target}/checks-{opts.worker}"
+        # Atomic claim prevents two workers with the same index sharing an output prefix.
+        claim = RESULTS / probe_root / "worker.json"
+        claim.parent.mkdir(parents=True, exist_ok=False)
+        claim.write_text(json.dumps({"target": opts.target, "shards": opts.shards,
+                                     "jobs": [job[0] for job in scheduled]}, indent=2))
+        run(["gcloud", "storage", "cp", "--if-generation-match=0", str(claim),
+             f"gs://hpml-team10/results/runs/{probe_root}/worker.json"])
+        references = {}
+        passed = set()
         for item in scheduled:
+            flags = item[3]
+            base = tuple(geometry(flags))
+            if base not in references:
+                references[base] = preflight(f"{probe_root}/baseline-{len(references)}", base)
+                passed.add(base)
+            if tuple(flags) not in passed:
+                probe_id = hashlib.sha256(json.dumps(flags).encode()).hexdigest()[:16]
+                preflight(f"{probe_root}/{probe_id}", flags, references[base])
+                passed.add(tuple(flags))
+            upload(probe_root)
             execute(*item, opts.target)
 
 
