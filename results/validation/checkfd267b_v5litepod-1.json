@@ -1,0 +1,53 @@
+{
+  "folder": "checkfd267b_v5litepod-1",
+  "checks": [
+    {
+      "accelerator": "v5litepod-1",
+      "engine": "3f1bb0be1df12b821f086cd89e34bddd1382301a",
+      "project": "fd267c97ae900e3f7d42984e0c4b2aab2efbbb24",
+      "image": "vllm/vllm-tpu@sha256:86b343daa7245585b18b93aeeb8d1945d796aa0a0136cd546c92fbb569f27ac1",
+      "policy": "baseline",
+      "requests": 6,
+      "pins": 0,
+      "releases": 0,
+      "return_hits": [
+        256,
+        256,
+        256
+      ],
+      "token_sha256": "e7394d6d1981c9e03e885bb90cab3d4595a2a5f7ee5b052d92740f299ee321a3"
+    },
+    {
+      "accelerator": "v5litepod-1",
+      "engine": "3f1bb0be1df12b821f086cd89e34bddd1382301a",
+      "project": "fd267c97ae900e3f7d42984e0c4b2aab2efbbb24",
+      "image": "vllm/vllm-tpu@sha256:86b343daa7245585b18b93aeeb8d1945d796aa0a0136cd546c92fbb569f27ac1",
+      "policy": "static",
+      "requests": 6,
+      "pins": 3,
+      "releases": 3,
+      "return_hits": [
+        256,
+        256,
+        256
+      ],
+      "token_sha256": "e7394d6d1981c9e03e885bb90cab3d4595a2a5f7ee5b052d92740f299ee321a3"
+    },
+    {
+      "accelerator": "v5litepod-1",
+      "engine": "3f1bb0be1df12b821f086cd89e34bddd1382301a",
+      "project": "fd267c97ae900e3f7d42984e0c4b2aab2efbbb24",
+      "image": "vllm/vllm-tpu@sha256:86b343daa7245585b18b93aeeb8d1945d796aa0a0136cd546c92fbb569f27ac1",
+      "policy": "cost",
+      "requests": 6,
+      "pins": 3,
+      "releases": 3,
+      "return_hits": [
+        256,
+        256,
+        256
+      ],
+      "token_sha256": "e7394d6d1981c9e03e885bb90cab3d4595a2a5f7ee5b052d92740f299ee321a3"
+    }
+  ]
+}

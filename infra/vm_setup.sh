@@ -7,6 +7,13 @@ export HOME=/root  # startup scripts run without HOME; root's docker config must
 
 md() { curl -sf -H 'Metadata-Flavor: Google' "http://metadata.google.internal/computeMetadata/v1/instance/attributes/$1"; }
 DEVICE=$(md team10-device || echo tpu)
+if [[ $DEVICE == tpu ]] && deadline=$(md team10-delete-after); then
+  # Standard and Spot TPUs lack Flex Start's timeout. Arm cleanup before setup.
+  zone=$(curl -sf -H 'Metadata-Flavor: Google' http://metadata.google.internal/computeMetadata/v1/instance/zone)
+  systemd-run --unit=team10-deadline --on-active="$deadline" \
+    --setenv=HOME=/root "$(command -v gcloud)" compute tpus queued-resources delete \
+    "$(md team10-name)" --zone="${zone##*/}" --force --quiet --async
+fi
 IMAGE=$(md team10-image)
 ACCELERATOR=$(md team10-accelerator)
 CACHE=

@@ -37,7 +37,7 @@ def select(target, suite, shards):
     return bins
 
 
-def server_flags(r, cfg):
+def server_flags(r, cfg, tpu_max_seqs=None):
     flags = cfg["serve_args"]
     if not flags:
         if r["suite"] in ("pilot", "test_continuum"):
@@ -67,6 +67,14 @@ def server_flags(r, cfg):
         policy = "continuum" if "--scheduling-policy" in flags else "baseline"
     if "--block-size" not in args:
         args.extend(["--block-size", str(cfg["args"]["block_size"])])
+    if r["suite"] in ("calib", "exp1", "tpu_calib", "tpu_val", "a100_calib", "a100_val"):
+        # Keep the preflight, calibration and held-out measurements synchronous
+        # to match the simulator. Only calibration records per-step timestamps.
+        args.append("--no-async-scheduling")
+    if tpu_max_seqs is not None:
+        if r["suite"] not in ("tpu_calib", "tpu_val") or "--max-num-seqs" not in args:
+            raise ValueError("unsupported TPU calibration override")
+        args[args.index("--max-num-seqs") + 1] = str(tpu_max_seqs)
     table = env.get("VLLM_CONTINUUM_COST_TABLE")
     kappa = env.get("VLLM_CONTINUUM_KAPPA")
     tps = env.get("VLLM_CONTINUUM_PREFILL_TPS")
@@ -165,6 +173,9 @@ def execute(name, row, cfg, flags, target):
                 notes += " Pilot settings reconstructed from bench/RESULTS.md."
             row = {**row, "status": "changed-config", "device": DEVICES[target],
                    "notes": notes}
+        if row["suite"] in ("tpu_calib", "tpu_val", "calib", "exp1", "a100_calib", "a100_val"):
+            row = {**row, "status": "changed-config", "effective_server_flags": flags,
+                   "notes": row.get("notes", "") + " Synchronous calibration/validation on unified engine."}
         (out / "origin.json").write_text(json.dumps(row, indent=2))
         with utilization(out, target):
             run(["docker", "exec", "-w", str(BENCH), "vllm", "python3", "scripts/replay.py",
@@ -195,11 +206,22 @@ def main():
     parser.add_argument("--suite", nargs="+")
     parser.add_argument("--shards", type=int, default=1)
     parser.add_argument("--worker", type=int, default=0)
+    parser.add_argument("--only", nargs="+", metavar="SOURCE_ID",
+                        help="retry selected 16-character source IDs under a fresh campaign")
     parser.add_argument("--execute", metavar="FRESH_CAMPAIGN")
+    parser.add_argument("--tpu-max-seqs", type=int, choices=(64, 128),
+                        help="tested TPU-Inference adjustment for the legacy 32k suites")
     opts = parser.parse_args()
+    if opts.tpu_max_seqs and (opts.target != "v5e" or not opts.suite
+                              or set(opts.suite) - {"tpu_calib", "tpu_val"}):
+        parser.error("--tpu-max-seqs only applies to tpu_calib and tpu_val")
     if not 0 <= opts.worker < opts.shards:
         parser.error("invalid worker")
     jobs = select(opts.target, opts.suite, opts.shards)[opts.worker]
+    if opts.only:
+        jobs = [job for job in jobs if job[1]["summary_sha256"][:16] in opts.only]
+        if len(jobs) != len(opts.only):
+            parser.error("unknown, duplicate or out-of-shard source ID")
     if not jobs:
         parser.error("empty worker")
     scheduled = []
@@ -207,7 +229,7 @@ def main():
         key = row["summary_sha256"]
         name = f"{opts.execute}/{opts.target}/{row['suite']}/{key[:16]}"
         try:
-            flags = server_flags(row, cfg)
+            flags = server_flags(row, cfg, opts.tpu_max_seqs)
         except ValueError as e:
             print("BLOCKED", key, e)
             continue

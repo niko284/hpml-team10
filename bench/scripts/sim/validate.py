@@ -15,6 +15,7 @@ import glob
 import json
 import math
 import os
+import re
 import statistics
 import subprocess
 import sys
@@ -23,13 +24,25 @@ from concurrent.futures import ThreadPoolExecutor
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 
-WORKLOAD_KEYS = ["trace", "source", "num_sessions", "min_turns", "max_context", "max_output", "concurrency",
+WORKLOAD_KEYS = ["trace", "source", "num_sessions", "min_turns", "max_context", "max_output", "concurrency", "session_rate",
                  "gap_model", "gap_seed", "gap_cap", "time_scale", "seed", "block_size", "tag"]
+
+
+def run_identity(run_dir, summary):
+    """Campaign directories use source hashes. Older runs use policy_cN names."""
+    args = summary["args"]
+    for candidate in (args.get("tag") or "", os.path.basename(run_dir)):
+        match = re.fullmatch(r"(.+)_c(\d+)(?:_s\d+)?", candidate)
+        if match:
+            if int(match[2]) != args["concurrency"]:
+                raise ValueError(f"{run_dir}: conflicting concurrency")
+            return match[1], args["concurrency"]
+    raise ValueError(f"{run_dir}: missing policy tag")
 
 
 def sim_cmd(real_summary, policy, out, timing_model, extra):
     a = real_summary["args"]
-    cmd = [sys.executable, "-I", os.path.join(HERE, "simulate.py"), "--policy", policy, "--out", out,
+    cmd = [sys.executable, os.path.join(HERE, "simulate.py"), "--policy", policy, "--out", out,
            "--timing-model", timing_model, "--quiet"]
     for k in WORKLOAD_KEYS:
         v = a.get(k)
@@ -121,9 +134,14 @@ def main():
     for p in sorted(glob.glob(os.path.join(args.real, "**", "replay", "summary.json"), recursive=True)):
         run_dir = os.path.dirname(os.path.dirname(p))
         rel = os.path.relpath(run_dir, args.real)
-        policy, conc = os.path.basename(run_dir).rsplit("_c", 1)
+        with open(p) as f:
+            summary = json.load(f)
+        policy, conc = run_identity(run_dir, summary)
         runs.append({"rel": rel, "real_dir": run_dir, "sim_dir": os.path.join(args.sim, rel),
-                     "policy": policy, "conc": int(conc), "real": json.load(open(p))})
+                     "policy": policy, "conc": conc, "real": summary})
+
+    if not runs:
+        ap.error("no real replay summaries")
 
     todo = [r for r in runs if args.force or not os.path.exists(os.path.join(r["sim_dir"], "replay", "summary.json"))]
     env = dict(os.environ, CUDA_VISIBLE_DEVICES="")
@@ -147,6 +165,7 @@ def main():
     for r in runs:
         r["sim"] = json.load(open(os.path.join(r["sim_dir"], "replay", "summary.json")))
         row = {"rel": r["rel"], "source": r["real"]["args"]["source"], "policy": r["policy"], "conc": r["conc"],
+               "seed": r["real"]["args"]["seed"],
                "real_wall_s": r["real"]["wall_time"], "sim_cpu_s": r["sim"]["simulated"]["sim_seconds"],
                "real": {}, "sim": {}}
         per = {}
@@ -176,10 +195,10 @@ def main():
         out["runs"].append(row)
 
     # policy effects: each policy vs LRU on the same (source, concurrency, seed)
-    base = {(r["source"], r["conc"]): r for r in out["runs"] if r["policy"] == "baseline"}
+    base = {(r["source"], r["conc"], r["seed"]): r for r in out["runs"] if r["policy"] == "baseline"}
     out["effects"] = []
     for r in out["runs"]:
-        b = base.get((r["source"], r["conc"]))
+        b = base.get((r["source"], r["conc"], r["seed"]))
         if r["policy"] == "baseline" or b is None:
             continue
         e = {"source": r["source"], "conc": r["conc"], "policy": r["policy"]}
@@ -195,6 +214,8 @@ def main():
             continue
         x, y = [a for a, _ in xs], [b for _, b in xs]
         err = [b / a - 1 for a, b in xs if a]
+        if not err:
+            continue
         out["agreement"][k] = {"label": label, "n": len(xs), "pearson": pearson(x, y), "spearman": spearman(x, y),
                                "mape": statistics.mean(abs(e) for e in err), "bias": statistics.mean(err),
                                "max_abs_err": max(abs(e) for e in err)}
@@ -207,9 +228,9 @@ def main():
     }
     # does the simulator pick the same best policy per (source, concurrency)?
     best = []
-    for (src, conc), b in sorted(base.items()):
-        grp = [r for r in out["runs"] if r["source"] == src and r["conc"] == conc]
-        best.append({"source": src, "conc": conc,
+    for src, conc, seed in sorted(base):
+        grp = [r for r in out["runs"] if (r["source"], r["conc"], r["seed"]) == (src, conc, seed)]
+        best.append({"source": src, "conc": conc, "seed": seed,
                      "order_real": [r["policy"] for r in sorted(grp, key=lambda r: r["real"]["jct_mean"])],
                      "order_sim": [r["policy"] for r in sorted(grp, key=lambda r: r["sim"]["jct_mean"])]})
     out["ranking"] = best

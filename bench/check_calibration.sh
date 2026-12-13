@@ -3,16 +3,19 @@
 set -euo pipefail
 source /etc/team10.env
 name="${1:?unique name}_$ACCELERATOR"
+seqs=${CALIB_MAX_SEQS:-256}
+block=${CALIB_BLOCK_SIZE:-16}
+[[ $seqs =~ ^(64|128|256)$ && $block =~ ^(16|32|64)$ ]] || exit 1
 dir="/data/results/runs/$name/baseline"
 [[ ! -e $dir ]] || exit 1
 trap 'serve stop' EXIT
 serve --dev --steps --bg --run "$name/baseline" Qwen3-4B \
   --max-model-len 32768 --gpu-memory-utilization 0.90 --kv-cache-dtype auto \
-  --block-size 16 --max-num-batched-tokens 2048 --max-num-seqs 256
+  --block-size "$block" --max-num-batched-tokens 2048 --max-num-seqs "$seqs"
 python3 bench/scripts/check_tokens.py "$dir/tokens.json"
 docker exec -w /data/src/hpml-team10/bench vllm python3 scripts/replay.py \
   --trace /data/traces/qwen3/sessions.jsonl.gz --source swebench \
-  --num-sessions 2 --max-context 32768 --concurrency 2 --block-size 16 \
+  --num-sessions 2 --max-context 32768 --concurrency 2 --block-size "$block" \
   --max-output 4 --time-scale 0 --out "$dir/replay"
 serve stop
 python3 - "$dir" <<'PY'

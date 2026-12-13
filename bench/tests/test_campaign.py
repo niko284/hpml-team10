@@ -1,0 +1,105 @@
+"""Offline checks for the hardware campaign. Run from the repository root."""
+import argparse
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+
+from aiohttp import web
+from aiohttp.test_utils import TestClient, TestServer
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import campaign
+from audit_campaign import audit
+import replay
+from sim.validate import run_identity
+
+
+class CampaignTests(unittest.TestCase):
+    def test_partition_and_flags(self):
+        parser = replay.workload_args(argparse.ArgumentParser())
+        parser.add_argument("--settle", type=float)
+        all_ids = set()
+        for target, count in (("v5e", 56), ("l4", 56), ("a100", 11)):
+            workers = campaign.select(target, None, 4)
+            self.assertEqual(sum(map(len, workers)), count)
+            for jobs in workers:
+                for _, row, cfg in jobs:
+                    key = row["summary_sha256"][:16]
+                    self.assertNotIn(key, all_ids)
+                    all_ids.add(key)
+                    self.assertTrue(cfg["trace_sha256"])
+                    cli = campaign.replay_flags(cfg["args"])
+                    parsed = parser.parse_args([*cli, "--out", "unused"])
+                    self.assertEqual(parsed.block_size, cfg["args"]["block_size"])
+                    if cfg.get("original_policy_settings", {}).get("VLLM_CONTINUUM_COST_TABLE"):
+                        with self.assertRaisesRegex(ValueError, "calibrated"):
+                            campaign.server_flags(row, cfg)
+                        continue
+                    flags = campaign.server_flags(row, cfg)
+                    base = campaign.geometry(flags)
+                    self.assertIn("--max-model-len", base)
+                    if "--block-size" in base:
+                        self.assertEqual(int(base[base.index("--block-size") + 1]), parsed.block_size)
+                    if parsed.gap_model != "trace":
+                        self.assertTrue((campaign.BENCH / parsed.gap_model).is_file())
+        self.assertEqual(len(all_ids), 123)
+
+    def test_no_unknown_defaults(self):
+        with self.assertRaises(ValueError):
+            campaign.server_flags({"suite": "unknown"}, {"serve_args": []})
+
+    def test_validation_identity(self):
+        for _, row, cfg in campaign.select("v5e", ["tpu_val"], 1)[0]:
+            policy, conc = run_identity(row["summary_sha256"][:16], cfg)
+            self.assertIn(policy, ("baseline", "continuum", "always_hold"))
+            self.assertIn(conc, (5, 10))
+        with self.assertRaises(ValueError):
+            run_identity("hash", {"args": {"tag": "baseline_c5_s0", "concurrency": 10}})
+
+    def test_audit_checks_raw_logs(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            (folder / "replay").mkdir()
+            files = {
+                "complete.json": dict(source="id", validated_requests=1),
+                "origin.json": dict(summary_sha256="id"),
+                "run_info.json": dict(accelerator="nvidia-l4", dev=True, vllm_fork_commit="engine",
+                                      base_image_digest="image", hpml_team10_commit="project"),
+                "replay/summary.json": dict(requests_ok=1, requests_failed=0, sessions=1,
+                                            manifest={"trace": {"sha256_content": "trace"}}),
+                "replay/requests.jsonl": dict(job_id="j", turn=0, e2e=1, ttft=0.25, output_tokens=4,
+                                              cached_tokens=0, prompt_tokens=100),
+                "replay/sessions.jsonl": dict(job_id="j", turns=1, planned_turns=1),
+            }
+            for path, obj in files.items():
+                (folder / path).write_text(json.dumps(obj))
+            cfg = dict(requests=1, sessions=1, trace_sha256="trace")
+            self.assertEqual(audit(folder, "l4", "id", cfg)["missing_ttft"], 0)
+            (folder / "replay/requests.jsonl").write_text("")
+            with self.assertRaisesRegex(ValueError, "truncated"):
+                audit(folder, "l4", "id", cfg)
+
+
+class ReplayTests(unittest.IsolatedAsyncioTestCase):
+    async def test_streaming_usage(self):
+        async def completion(request):
+            body = await request.json()
+            self.assertEqual(body["job_id"], "j")
+            self.assertTrue(body["stream_options"]["include_usage"])
+            usage = dict(prompt_tokens=len(body["prompt"]), completion_tokens=2)
+            chunks = [{"choices": [{"text": "hello"}]}, {"choices": [], "usage": usage}]
+            data = "".join(f"data: {json.dumps(c)}\n\n" for c in chunks)
+            return web.Response(text=data + "data: [DONE]\n\n", content_type="text/event-stream")
+
+        app = web.Application()
+        app.router.add_post("/v1/completions", completion)
+        async with TestClient(TestServer(app)) as client:
+            args = SimpleNamespace(model="Qwen3-4B", base_url="")
+            _, ttft, _, usage = await replay.complete(client, args, [1], 2, "j", True, "")
+            self.assertIsNotNone(ttft)
+            self.assertEqual(usage["completion_tokens"], 2)
+            with self.assertRaisesRegex(RuntimeError, "unexpected token counts"):
+                await replay.complete(client, args, [1], 4, "j", True, "")

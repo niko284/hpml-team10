@@ -37,13 +37,21 @@ if [[ -n ${AUTORUN:-} ]]; then
 fi
 
 create_tpu_vm() {
+  local allocation=(--provisioning-model=flex-start --max-run-duration="$duration")
+  if [[ ${SPOT:-0} == 1 || ${TPU_STANDARD:-0} == 1 ]]; then
+    [[ ${AUTODELETE:-0} == 1 && -n ${AUTORUN:-} && $duration =~ ^[1-9][0-9]*h$ ]] || return 1
+    allocation=(--valid-until-duration=20m)
+    if [[ ${SPOT:-0} == 1 ]]; then
+      allocation+=(--provisioning-model=spot)
+    fi
+    metadata+=",team10-delete-after=$duration"
+  fi
   gcloud alpha compute tpus queued-resources create "$name" \
     --node-id="$name" \
     --zone="$ZONE" \
     --accelerator-type="$ACCELERATOR" \
     --runtime-version="$RUNTIME" \
-    --provisioning-model=flex-start \
-    --max-run-duration="$duration" \
+    "${allocation[@]}" \
     --internal-ips \
     --scopes=https://www.googleapis.com/auth/cloud-platform \
     --metadata="$metadata" \
@@ -54,7 +62,7 @@ create_tpu_vm() {
     state=$(gcloud alpha compute tpus queued-resources describe "$name" --zone="$ZONE" --format='value(state.state)')
     case $state in
       ACTIVE) break ;;
-      FAILED|SUSPENDING|SUSPENDED) echo "$name: $state; it still holds quota, run infra/down.sh" >&2; exit 1 ;;
+      FAILED|SUSPENDING|SUSPENDED|EXPIRED) echo "$name: $state; check cleanup with infra/down.sh" >&2; exit 1 ;;
     esac
     echo "$name: $state"
     sleep 30

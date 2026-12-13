@@ -1,5 +1,28 @@
 # Team 10 full rerun plan
 
+## December 13 campaign
+
+Use the Team10 checkout for the entire campaign. The first four TPU workers use project dab71c240 with engine 3f1bb0be1. Their GCS root is `gs://hpml-team10/results/runs/unidab71a/v5e/`. Each worker claims 12 distinct source IDs. A worker claim, smoke test or replay summary alone does not establish completion. Count an ID after its completion marker and raw logs pass the audit. Keep failed attempts in separate prefixes.
+
+The first TPU controls in [results/validation](../results/validation) cover static, cost, always_hold and cost_release against FCFS. The first L4 comparison in `checkfd267s_nvidia-l4` failed exact token equality. Independent baseline processes are part of the new L4 gate. If batch invariance is enabled, record it for every policy, including FCFS. Preserve original cost profiles for exact configuration replays. Fresh profile measurements need a distinct result path.
+
+The legacy TPU calibration with 32k context, 16-token blocks and 256 maximum sequences failed before serving. The TPU kernel requested 2 MiB of shared memory on a 1 MiB limit. Use `CALIB_MAX_SEQS=64` or `128` with `bench/check_calibration.sh` to test smaller limits. Use `--tpu-max-seqs` only for a limit that passes the 16-token check. Record this as a configuration change. Keep the simulator, calibration and held-out measurements synchronous and use the same limits in all three.
+
+Longer campaigns can be checked from the repository root in a Python environment with aiohttp installed.
+
+```bash
+python -m unittest discover -s bench/tests
+mkdir -p /tmp/team10/unidab71a
+gcloud storage rsync --recursive gs://hpml-team10/results/runs/unidab71a /tmp/team10/unidab71a
+python bench/scripts/audit_campaign.py v5e /tmp/team10/unidab71a \
+  --suite pilot pilot_load v5e_cost_trace v5e_cost_tracelab v5e_noise_r1 v5e_noise_r2 \
+  v5e_noise_r3 v5e_final_r1_B v5e_final_r2_B v5e_final_r3_B
+```
+
+The audit exits nonzero for missing or inconsistent jobs. Review missing first-token times before using latency metrics. After an interrupted worker has stopped, use `--only` with the pending 16-character IDs and a fresh `--execute` name. Pass both campaign roots to the audit. It rejects duplicate completions. Keep accelerator substitutions labeled. L4 runs cannot supply A100 or RTX 5080 timing profiles.
+
+Flex Start is the default TPU allocation with a provider-enforced lifetime. For other TPU allocations, `SPOT=1` or `TPU_STANDARD=1` uses a 20-minute queue window and a guest deletion timer. Confirm the timer with `systemctl status team10-deadline.timer` and monitor queued resources externally. Restore any temporary subnet setting after the last worker using it is gone.
+
 All new jobs use the Team10 scheduler on vLLM 7b77ed581. The same Python policy implementation runs on v5e, L4 and in the CPU simulator. Preserve both original result sets as historical references. The old 0.10.2 engine is outside this campaign.
 
 ## Coverage and time budget
