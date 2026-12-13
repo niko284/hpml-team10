@@ -55,6 +55,10 @@ shift
 
 image=$IMAGE
 mounts=()
+if $dev; then
+  fork=$(cat /data/src/vllm/.team10-commit)
+  [[ $fork =~ ^[0-9a-f]{40}$ ]] || { echo "invalid fork revision" >&2; exit 1; }
+fi
 if [[ $DEVICE == tpu ]]; then
   device_args=(--privileged -e VLLM_XLA_CACHE_PATH=/data/xla-cache)
   if $dev; then
@@ -67,7 +71,7 @@ if [[ $DEVICE == tpu ]]; then
 else
   device_args=(--gpus all --ipc=host)
   if $dev; then
-    image=team10/vllm-gpu:latest
+    image=team10/vllm-gpu:${fork:0:12}
     docker image inspect "$image" &>/dev/null || { echo "--dev: no $image (built by fetch-src when the fork is shipped)" >&2; exit 1; }
   fi
 fi

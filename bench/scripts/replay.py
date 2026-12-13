@@ -60,7 +60,7 @@ def load_sessions(path, source, max_context, max_output, min_turns):
 
 # Trace tool name -> gap-model kind. None = no tool executed (bookkeeping /
 # no-op turns): keep the trace's own gap.
-NO_TOOL = {None, "think", "task_tracker:plan", "task_tracker:view"}
+NO_TOOL = {None, "think", "task_tracker:plan", "task_tracker:view", "update_plan"}
 
 
 def tool_kind(tool):
@@ -69,9 +69,9 @@ def tool_kind(tool):
     if tool.startswith("str_replace_editor:"):
         sub = tool.split(":", 1)[1]
         return {"view": "read", "create": "write"}.get(sub, "edit")
-    if tool.startswith("web_browser_") or tool == "fetch":
+    if tool.startswith("web_browser_") or tool in {"fetch", "web_fetch"}:
         return "web"
-    return "shell"  # bash first words, bash, python, execute_ipython_cell, exec:*, ...
+    return {"write": "write", "apply_patch": "edit"}.get(tool, "shell")  # bash first words, bash, python, execute_ipython_cell, exec:*, ...
 
 
 def resample_gaps(sessions, model, seed, cap):
@@ -177,6 +177,8 @@ async def complete(http, args, prompt_ids, max_tokens, job_id, is_last, tool):
                         ttft = time.time() - t0
                     if chunk.get("usage"):
                         usage = chunk["usage"]
+            if not usage or usage.get("completion_tokens") != max_tokens or usage.get("prompt_tokens") != len(prompt_ids):
+                raise RuntimeError(f"unexpected token counts: {usage}, expected {len(prompt_ids)} + {max_tokens}")
             return t0, ttft, time.time(), usage
         except aiohttp.ServerDisconnectedError:
             # A pooled keep-alive connection the server had just closed: the request never reached
@@ -277,7 +279,7 @@ async def main_async(args):
         # Start from a cold prefix cache (needs VLLM_SERVER_DEV_MODE=1 on the server).
         r = await http.post(f"{args.base_url}/reset_prefix_cache")
         if r.status != 200:
-            print(f"WARNING: could not reset prefix cache (HTTP {r.status}); results may be warm")
+            raise RuntimeError(f"could not reset prefix cache (HTTP {r.status})")
         before = await scrape(http, args.base_url)
         req_log = open(os.path.join(args.out, "requests.jsonl"), "w")
         sess_log = open(os.path.join(args.out, "sessions.jsonl"), "w")
@@ -342,6 +344,8 @@ async def main_async(args):
             "cache_hit_rate", "ideal_cache_hit_rate", "reuse_efficiency", "prefill_amplification", "requests_failed")
     print(json.dumps({k: summary[k] for k in keys}, indent=2))
     print("server:", delta)
+    if summary["requests_failed"] or len(ok) != sum(len(s["turns"]) for s in sessions):
+        raise SystemExit("incomplete replay, see requests.jsonl")
 
 
 def main():
@@ -349,7 +353,7 @@ def main():
     ap.add_argument("--trace", default="data/processed/qwen3/sessions.jsonl.gz")
     ap.add_argument("--base-url", default="http://localhost:8000")
     ap.add_argument("--model", default="Qwen3-4B", help="served model name (infra/serve.sh: model dir)")
-    ap.add_argument("--source", default="swebench", choices=["swebench", "gaia", "wildclaw", "all"])
+    ap.add_argument("--source", default="swebench", choices=["swebench", "gaia", "wildclaw", "codex", "all"])
     ap.add_argument("--num-sessions", type=int, default=20)
     ap.add_argument("--min-turns", type=int, default=5)
     ap.add_argument("--max-context", type=int, default=16384,

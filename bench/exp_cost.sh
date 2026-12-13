@@ -6,7 +6,7 @@
 #   B  TraceLab tool gaps   : baseline + continuum + continuum-cost at 12/16 agents (gaps capped at 60 s)
 # Sweeps: <device>_cost_trace and <device>_cost_tracelab under /data/results/runs/ (device: v5e | l4).
 # Uses /data/profiles/<accelerator>.json (synced from gs://hpml-team10/profiles), or profiles first.
-set -uo pipefail
+set -euo pipefail
 bench="$(cd "$(dirname "$0")" && pwd)"
 source /etc/team10.env
 case $ACCELERATOR in

@@ -5,7 +5,7 @@ BUCKET=gs://hpml-team10
 # Paths default to sibling checkouts of this repo; override with env vars.
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VLLM_SRC="${VLLM_SRC-$ROOT/../vllm}"
-VLLM_REF="${VLLM_REF:-team10}"
+VLLM_REF="${VLLM_REF:-unified}"
 # Upstream vLLM commit the fork branches from: the vLLM inside the TPU image. GPU VMs install
 # this commit's prebuilt CUDA kernels under the fork's Python code.
 VLLM_BASE=7b77ed581d92fa14e34ab43344837bb1ca1b4257
@@ -13,9 +13,11 @@ VLLM_BASE_VERSION=0.33.0rc1.dev430
 TPU_INFERENCE_SRC="${TPU_INFERENCE_SRC-}"   # optional tpu-inference checkout
 TPU_INFERENCE_REF="${TPU_INFERENCE_REF:-team10}"
 
-TPU_IMAGE=vllm/vllm-tpu:v0.33.0
+# vllm/vllm-tpu:v0.33.0
+TPU_IMAGE=vllm/vllm-tpu@sha256:86b343daa7245585b18b93aeeb8d1945d796aa0a0136cd546c92fbb569f27ac1
 # Same torch / CUDA libraries as VLLM_BASE (requirements/cuda.txt match); CUDA 13.0, so driver >= 580.
-GPU_IMAGE=vllm/vllm-openai:v0.33.0
+# vllm/vllm-openai:v0.33.0
+GPU_IMAGE=vllm/vllm-openai@sha256:d825baf9ce4b1b6bfc5ecc7b79880c7e6748c65a72d697ce3d47607aafa84c6e
 GPU_OS_IMAGE_FAMILY=ubuntu-accelerator-2404-amd64-with-nvidia-580
 GPU_OS_IMAGE_PROJECT=ubuntu-os-accelerator-images
 
@@ -63,11 +65,28 @@ ship() {  # $1 = git checkout, $2 = ref, $3 = name
 # `fetch-src` arguments for everything that should be on a VM, e.g. hpml-team10=gs://...
 # Fails (non-zero, nothing printed) if any source cannot be shipped: bash ignores `set -e` inside
 # command substitutions, so every ship result is checked explicitly.
+unified_revision() (
+  set -euo pipefail
+  tmp=$(mktemp -d) || exit 1
+  trap 'rm -f "$tmp/index"; rmdir "$tmp"' EXIT
+  export GIT_INDEX_FILE="$tmp/index"
+  git -C "$VLLM_SRC" read-tree "$VLLM_BASE" || exit 1
+  git -C "$VLLM_SRC" apply --cached --whitespace=nowarn - < "$ROOT/patches/team10.patch" || exit 1
+  tree=$(git -C "$VLLM_SRC" write-tree) || exit 1
+  export GIT_AUTHOR_NAME=Team10 GIT_COMMITTER_NAME=Team10
+  export GIT_AUTHOR_EMAIL=team10@localhost GIT_COMMITTER_EMAIL=team10@localhost
+  export GIT_AUTHOR_DATE="2026-12-13T00:00:00Z" GIT_COMMITTER_DATE="2026-12-13T00:00:00Z"
+  git -C "$VLLM_SRC" commit-tree "$tree" -p "$VLLM_BASE" -m "Team10 unified serving build"
+)
+
 ship_all() {
   local out url
   url=$(ship "$ROOT" HEAD hpml-team10) && [[ -n $url ]] || return 1
   out="hpml-team10=$url"
   if [[ -n $VLLM_SRC ]]; then
+    if [[ $VLLM_REF == unified ]]; then
+      VLLM_REF=$(unified_revision) || return 1
+    fi
     url=$(ship "$VLLM_SRC" "$VLLM_REF" vllm) && [[ -n $url ]] || return 1
     out+=" vllm=$url"
   fi
