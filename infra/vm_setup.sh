@@ -16,13 +16,16 @@ if [[ $DEVICE == tpu ]] && deadline=$(md team10-delete-after); then
 fi
 IMAGE=$(md team10-image)
 ACCELERATOR=$(md team10-accelerator)
+TEAM10_BUCKET=$(md team10-bucket || echo gs://hpml-team10)
+[[ $TEAM10_BUCKET =~ ^gs://[a-z0-9][a-z0-9._-]+[a-z0-9]$ ]]
 CACHE=
 # Compiled programs only run on the chip and image that produced them.
-[[ $DEVICE == tpu ]] && CACHE=gs://hpml-team10/xla-cache/$ACCELERATOR/${IMAGE##*:}
+[[ $DEVICE == tpu ]] && CACHE=$TEAM10_BUCKET/xla-cache/$ACCELERATOR/${IMAGE##*:}
 
 rm -f /data/ready
 mkdir -p /data/hf /data/xla-cache /data/results /data/traces /data/profiles /data/src
 cat > /etc/team10.env <<EOF
+export TEAM10_BUCKET=$TEAM10_BUCKET
 DEVICE=$DEVICE
 IMAGE=$IMAGE
 CACHE=$CACHE
@@ -69,12 +72,12 @@ sync_down() {
 model=$(md team10-model || true)
 if [[ -n $model ]]; then
   mkdir -p "/data/hf/$model"
-  sync_down "gs://hpml-team10/hf/$model" "/data/hf/$model"
+  sync_down "$TEAM10_BUCKET/hf/$model" "/data/hf/$model"
 else
-  sync_down gs://hpml-team10/hf /data/hf
+  sync_down "$TEAM10_BUCKET/hf" /data/hf
 fi
-sync_down gs://hpml-team10/traces /data/traces
-sync_down gs://hpml-team10/profiles /data/profiles   # prefill profiles (<accelerator>.json) for continuum-cost
+sync_down "$TEAM10_BUCKET/traces" /data/traces
+sync_down "$TEAM10_BUCKET/profiles" /data/profiles   # prefill profiles (<accelerator>.json) for continuum-cost
 [[ -z $CACHE ]] || sync_down "$CACHE" /data/xla-cache
 
 wait "$pull"
@@ -90,7 +93,7 @@ touch /data/ready
 # setup, in its own systemd unit (so it outlives this startup script) from /data/src/hpml-team10.
 # PATH must include /snap/bin: gcloud (used by `save`) is a snap on these images.
 # Its log goes to /data/results/autorun_<accelerator>[_<AUTORUN_NAME>].log and it ends with `save`,
-# so results and log reach gs://hpml-team10/results without anyone logging in. With AUTODELETE=1
+# so results and log reach $TEAM10_BUCKET/results without anyone logging in. With AUTODELETE=1
 # the VM then deletes itself (stops billing, frees the single GPU quota slot).
 autorun=$(md team10-autorun || true)
 if [[ -n $autorun && ! -f /data/autorun.started ]]; then
@@ -126,6 +129,6 @@ if [[ -n "$delete_cmd" ]]; then
   $delete_cmd
 fi
 EOF
-  systemd-run --unit=team10-autorun --collect --setenv=HOME=/root \
+  systemd-run --unit=team10-autorun --collect --setenv=HOME=/root --setenv=TEAM10_BUCKET="$TEAM10_BUCKET" \
     --setenv=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin bash /data/autorun_runner.sh
 fi

@@ -15,7 +15,7 @@ duration="${2:-4h}"
 src=$(ship_all) || { echo "could not ship the code to GCS; nothing was created" >&2; exit 1; }
 metadata="team10-device=$DEVICE,team10-image=$IMAGE,team10-accelerator=$ACCELERATOR"
 metadata+=",team10-src=${src// /;},team10-vllm-base=$VLLM_BASE,team10-vllm-version=$VLLM_BASE_VERSION"
-metadata+=",team10-name=$name"
+metadata+=",team10-name=$name,team10-bucket=$BUCKET"
 if [[ -n ${STAGE_MODEL:-} ]]; then
   [[ $STAGE_MODEL =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || exit 1
   metadata+=",team10-model=$STAGE_MODEL"
