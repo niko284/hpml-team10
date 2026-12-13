@@ -36,6 +36,10 @@ profile() {
     a100) DEVICE=gpu ZONES=(us-west4-b) ACCELERATOR=nvidia-tesla-a100 MACHINE=a2-highgpu-1g IMAGE=$GPU_IMAGE ;;
     *) echo "unknown profile '$1' (expected: ${PROFILES[*]})" >&2; exit 1 ;;
   esac
+  if [[ $DEVICE == gpu && -n ${GPU_ZONE:-} ]]; then
+    [[ " ${ZONES[*]} " == *" $GPU_ZONE "* ]] || { echo "unsupported GPU zone" >&2; return 1; }
+    ZONES=("$GPU_ZONE")
+  fi
   ZONE=${ZONES[0]}
 }
 

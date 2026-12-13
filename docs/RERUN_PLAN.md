@@ -14,10 +14,12 @@ Longer campaigns can be checked from the repository root in a Python environment
 python -m unittest discover -s bench/tests
 mkdir -p /tmp/team10/unidab71a
 gcloud storage rsync --recursive gs://hpml-team10/results/runs/unidab71a /tmp/team10/unidab71a
-python bench/scripts/audit_campaign.py v5e /tmp/team10/unidab71a \
+python bench/scripts/audit_campaign.py v5e /tmp/team10/unidab71a --archive results/campaigns \
   --suite pilot pilot_load v5e_cost_trace v5e_cost_tracelab v5e_noise_r1 v5e_noise_r2 \
   v5e_noise_r3 v5e_final_r1_B v5e_final_r2_B v5e_final_r3_B
 ```
+
+The archive holds small metadata files grouped by campaign. Keep the raw logs under the corresponding GCS prefix. The L4 gate in [repeatdab71](../results/validation/repeatdab71_nvidia-l4.json) passed across two baselines and two policies. The [32k smoke test](../results/validation/cal64dab71b16_v5litepod-1.json) passed at 64 maximum sequences. All 77 replay requests joined to their engine steps. Use that setting for calf076a. GPU_FLEX_WAIT and GPU_ZONE select a bounded GPU queue window and one zone.
 
 The audit exits nonzero for missing or inconsistent jobs. Review missing first-token times before using latency metrics. After an interrupted worker has stopped, use `--only` with the pending 16-character IDs and a fresh `--execute` name. Pass both campaign roots to the audit. It rejects duplicate completions. Keep accelerator substitutions labeled. L4 runs cannot supply A100 or RTX 5080 timing profiles.
 
