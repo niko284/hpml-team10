@@ -60,28 +60,18 @@
     "36cb49d679cad926fde2281a7745f56783a70e21e24ce66ddc39d87276b204bd",
     "90390ef9ce57c0449b8d66b8f816859e7165f86ce0286b52c07d79d2ae48d18c",
     "0b6b06839451edf1cc042558b10269cede1e73489d06cbfbca536a58997bb5fe",
+    "1ddead3c258b87cae09dac403a0aebf2eeabf907c7d9a58046ef161096095f48",
     "59bb21ee09fb1a00b7e9f0295b4de28b484f283c9c97ecb73e1ad878ee9c91fc",
     "5caa4692559b7145f7692277bfd16325f501c63b7a42b70a01b3a55f53e57a81",
     "5d990612b98f0f6b3cc627d461ff483d653043dc308cee8433bdcb2352849c30",
+    "669ae5d661bac1dd8bb6656f9efdc88c73bf68abe74f39605f3e9f6c90d699a6",
+    "9a2e75ffc6c459365b46d38b3c6642afc7fcc4c3e5ead6ba0b12992217d9f492",
     "9b6823a72f62607cc55cde16458484b3412dd16b4fd88cc785bc6537128a52d9",
     "b4bff47f041d9a65b32e7bd6fbcfb7d91a0b9738e41b0a32675a7343904695d8",
     "d0cc1aef4ea7a4d9bc37c87c0bab548128ad65d905b51a4ce243cd43bdc2c4ff",
     "d24667a8e658ff2a214ce223e2259542e452f7c5a933efaa1897eaf14657c1a0",
     "dd35dd0c9d4204c49521715754faa1f9c480274a44b69a3e1b4973594cf63edd"
   ],
-  "held_out_count": 9,
-  "missing_held_out": [
-    [
-      "gaia",
-      "always_hold_c10_s0"
-    ],
-    [
-      "gaia",
-      "always_hold_c14_s0"
-    ],
-    [
-      "gaia",
-      "baseline_c10_s0"
-    ]
-  ]
+  "held_out_count": 12,
+  "missing_held_out": []
 }

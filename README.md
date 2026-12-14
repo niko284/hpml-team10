@@ -7,9 +7,9 @@
 | [Matched hardware measurements](results/matched/measurements.csv) | Eight policies on L4 and TPU v5e, three repetitions each. [Workload and control reuse](docs/MATCHED.md) |
 | [Rerun inventory](results/rerun_status.csv) | One row per original configuration. Filter by `status` to separate verified, outstanding and excluded rows. The device column identifies L4 substitutions. |
 | [TPU validation](results/calibration/v5e/validation.json) | Six held-out hardware runs. [Fit inputs](results/calibration/v5e/sources.json) |
-| [L4 validation](results/calibration/l4/validation.json) | See [input IDs and held-out coverage](results/calibration/l4/sources.json) for the exact set of hardware replays compared with simulation. |
+| [L4 validation](results/calibration/l4/validation.json) | Twelve held-out hardware runs with 16,986 paired requests. [Fit inputs and validation coverage](results/calibration/l4/sources.json) |
 
-Ten rows of the matched comparison also appear in the inventory. Count them once when reporting the total number of hardware runs.
+The inventory covers 112 verified hardware runs and 884 verified simulations. Ten rows of the matched comparison also appear in the inventory, giving 150 distinct hardware runs across the two tables. Separate probes and the matched study's calibration workloads are outside this count. A100 is excluded. The former RTX 5080 workloads use L4 hardware and L4 simulation timings.
 
 ## Repository layout
 
