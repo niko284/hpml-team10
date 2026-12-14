@@ -1,0 +1,21 @@
+{
+  "repo": "continuum_gpu",
+  "revision": "a7e4e8e",
+  "summary_path": "runs/a100_codex_rec/codex/s0/baseline_c27/replay/summary.json",
+  "summary_sha256": "5c90d0582438009936d1a08f9c378cd1b4676bfefa714dd758c634247f6fb008",
+  "execution": "hardware",
+  "suite": "a100_codex_rec",
+  "workload": "codex",
+  "original_tag": "baseline_c27_s0",
+  "max_context": "32768",
+  "concurrency": "27",
+  "num_sessions": "108",
+  "seed": "0",
+  "gap_model": "trace",
+  "gap_seed": "0",
+  "gap_cap": "",
+  "hardware_replay_seconds": "3835.115",
+  "status": "pending",
+  "new_run_id": "",
+  "notes": ""
+}

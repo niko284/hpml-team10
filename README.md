@@ -9,7 +9,7 @@
 | [TPU validation](results/calibration/v5e/validation.json) | Six held-out hardware runs. [Fit inputs](results/calibration/v5e/sources.json) |
 | [L4 validation](results/calibration/l4/validation.json) | Twelve held-out hardware runs with 16,986 paired requests. [Fit inputs and validation coverage](results/calibration/l4/sources.json) |
 
-The inventory covers 112 verified hardware runs and 884 verified simulations. Ten rows of the matched comparison also appear in the inventory, giving 150 distinct hardware runs across the two tables. Separate probes and the matched study's calibration workloads are outside this count. A100 is excluded. The former RTX 5080 workloads use L4 hardware and L4 simulation timings.
+The inventory covers 123 hardware runs and 884 simulations, including [11 A100 hardware runs from Zoe](docs/CAMPAIGN.md#a100-hardware). Ten rows of the matched comparison also appear in the inventory, giving 161 distinct hardware runs across the two tables. Separate probes and the matched study's calibration workloads are outside this count. The former RTX 5080 workloads use L4 hardware and L4 simulation timings. The 556 A100 simulations remain out of scope.
 
 ## Repository layout
 

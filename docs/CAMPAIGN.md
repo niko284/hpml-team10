@@ -4,7 +4,19 @@
 
 The source ID is the full SHA-256 of the historical summary. Its first 16 characters name the rerun directory. The index covers 123 hardware and 1,440 simulated configurations. The inventory also records 96 duplicate references. Rows marked outstanding include work still in progress. Never infer completion from a server log or a provisioned VM.
 
-The active scope covers 112 hardware runs and 884 simulations. The 11 A100 runs and 556 A100 simulations are out of scope. See the [matched comparison](MATCHED.md) for the separate three-repetition design and its overlap with this inventory.
+The active scope covers 123 hardware runs and 884 simulations. The 556 A100 simulations remain out of scope. See the [matched comparison](MATCHED.md) for the separate three-repetition design and its overlap with this inventory.
+
+## A100 hardware
+
+Zoe contributed 11 archived runs from `zoe-a100` at `64ff146`. These used a Colab A100-SXM4-40GB with a Python virtual environment and batch-invariant mode disabled. The two calibration and four validation replays used the step-log build. The five full-memory Codex replays used the standard build. The eight-policy matched comparison remains limited to L4 and TPU v5e.
+
+| Archive | Contents |
+|---|---|
+| [zoea100cv12132212](../results/campaigns/zoea100cv12132212/a100) | Two calibration and four validation runs |
+| [zoea100cx12140112](../results/campaigns/zoea100cx12140112/a100) | Four Codex runs |
+| [zoea100cx12140341](../results/campaigns/zoea100cx12140341/a100) | Codex `paper_ttl` with the b256 cost table clipped at zero |
+
+The catalog checks the archived completion records, workload hashes, device and summary counts. The A100 raw paths in the inventory come from the runner configuration. No objects were found under those prefixes in the team bucket at integration time, so the per-request audit could not be independently repeated.
 
 ## Serving and workload provenance
 
