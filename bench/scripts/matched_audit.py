@@ -118,7 +118,7 @@ def main():
                     w.writerow([target, policy, rep, status, a.get("summary", ""), a.get("raw", "")])
     dst.write_text(json.dumps(index, indent=2, sort_keys=True) + "\n", newline="\n")
     export_measurements(index)
-    print(len(index), "of 48 audited")
+    print(len(index), "of", len(m.TARGETS) * len(m.POLICIES) * 3, "audited")
 
 
 if __name__ == "__main__":

@@ -526,5 +526,16 @@
     "source": "ad5ba4b1d2131736ccbc5847c5f135f387c0d6a3944c15313357caa19652497d",
     "summary": "results/matched/runs/mtr3b/ema/r3/replay/summary.json",
     "workload": "fd658370d364b529c2d6b308404cb7e15eaeb083164e7478155da9dd80998fdd"
+  },
+  "v6e/baseline/1": {
+    "engine": "3f1bb0be1df12b821f086cd89e34bddd1382301a",
+    "image": "vllm/vllm-tpu@sha256:86b343daa7245585b18b93aeeb8d1945d796aa0a0136cd546c92fbb569f27ac1",
+    "pins": 0,
+    "project": "95b9c69b761107042cd904798729b50d203d8cb4",
+    "raw": "gs://hpml-team10/results/runs/sixctrlnl/baseline/r1",
+    "reused": false,
+    "source": "0f552723bdbd73dd70afe5b265aa7e722a03a531732a98b2fe522899344cf984",
+    "summary": "results/matched/runs/sixctrlnl/baseline/r1/replay/summary.json",
+    "workload": "fd658370d364b529c2d6b308404cb7e15eaeb083164e7478155da9dd80998fdd"
   }
 }
