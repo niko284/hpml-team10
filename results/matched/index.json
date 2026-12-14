@@ -65,6 +65,17 @@
     "summary": "results/matched/runs/mr16a/bnow/r2/replay/summary.json",
     "workload": "fd658370d364b529c2d6b308404cb7e15eaeb083164e7478155da9dd80998fdd"
   },
+  "l4/bnow/3": {
+    "engine": "3f1bb0be1df12b821f086cd89e34bddd1382301a",
+    "image": "vllm/vllm-openai@sha256:d825baf9ce4b1b6bfc5ecc7b79880c7e6748c65a72d697ce3d47607aafa84c6e",
+    "pins": 488,
+    "project": "0d5280fff552c553b8a08b65fa35bbe33899dfc6",
+    "raw": "gs://hpml-team10/results/runs/mfina/bnow/r3",
+    "reused": false,
+    "source": "b565105033d8ebaf8b30d1906ba5cc46935b0fba7621db4c2c5f52efdbd4c9d6",
+    "summary": "results/matched/runs/mfina/bnow/r3/replay/summary.json",
+    "workload": "fd658370d364b529c2d6b308404cb7e15eaeb083164e7478155da9dd80998fdd"
+  },
   "l4/continuum/1": {
     "engine": "3f1bb0be1df12b821f086cd89e34bddd1382301a",
     "image": "vllm/vllm-openai@sha256:d825baf9ce4b1b6bfc5ecc7b79880c7e6748c65a72d697ce3d47607aafa84c6e",
@@ -153,6 +164,17 @@
     "summary": "results/matched/runs/mr16a/dist/r2/replay/summary.json",
     "workload": "fd658370d364b529c2d6b308404cb7e15eaeb083164e7478155da9dd80998fdd"
   },
+  "l4/dist/3": {
+    "engine": "3f1bb0be1df12b821f086cd89e34bddd1382301a",
+    "image": "vllm/vllm-openai@sha256:d825baf9ce4b1b6bfc5ecc7b79880c7e6748c65a72d697ce3d47607aafa84c6e",
+    "pins": 488,
+    "project": "0d5280fff552c553b8a08b65fa35bbe33899dfc6",
+    "raw": "gs://hpml-team10/results/runs/mfina/dist/r3",
+    "reused": false,
+    "source": "8a31107c5d5f84d279f3e852bb84b0fe2c4c86b6a0e13a40c86341a04fc785a4",
+    "summary": "results/matched/runs/mfina/dist/r3/replay/summary.json",
+    "workload": "fd658370d364b529c2d6b308404cb7e15eaeb083164e7478155da9dd80998fdd"
+  },
   "l4/ema/1": {
     "engine": "3f1bb0be1df12b821f086cd89e34bddd1382301a",
     "image": "vllm/vllm-openai@sha256:d825baf9ce4b1b6bfc5ecc7b79880c7e6748c65a72d697ce3d47607aafa84c6e",
@@ -173,6 +195,17 @@
     "reused": false,
     "source": "0d5d8a615b8ee27dd0c2920cbe340632aea9cd78530da1757effa31261dd4038",
     "summary": "results/matched/runs/mr16a/ema/r2/replay/summary.json",
+    "workload": "fd658370d364b529c2d6b308404cb7e15eaeb083164e7478155da9dd80998fdd"
+  },
+  "l4/ema/3": {
+    "engine": "3f1bb0be1df12b821f086cd89e34bddd1382301a",
+    "image": "vllm/vllm-openai@sha256:d825baf9ce4b1b6bfc5ecc7b79880c7e6748c65a72d697ce3d47607aafa84c6e",
+    "pins": 488,
+    "project": "0d5280fff552c553b8a08b65fa35bbe33899dfc6",
+    "raw": "gs://hpml-team10/results/runs/mfina/ema/r3",
+    "reused": false,
+    "source": "3ebcd43d44874879f7517fee81151b291f7a0f92c96adf286f9f569469af0b24",
+    "summary": "results/matched/runs/mfina/ema/r3/replay/summary.json",
     "workload": "fd658370d364b529c2d6b308404cb7e15eaeb083164e7478155da9dd80998fdd"
   },
   "v5e/always_hold/1": {

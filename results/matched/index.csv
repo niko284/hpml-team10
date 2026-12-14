@@ -37,13 +37,13 @@ l4,always_hold,2,verified,results/matched/runs/mr16a/always_hold/r2/replay/summa
 l4,always_hold,3,outstanding,,
 l4,bnow,1,verified,results/matched/runs/mf16a/bnow/r1/replay/summary.json,gs://hpml-team10/results/runs/mf16a/bnow/r1
 l4,bnow,2,verified,results/matched/runs/mr16a/bnow/r2/replay/summary.json,gs://hpml-team10/results/runs/mr16a/bnow/r2
-l4,bnow,3,outstanding,,
+l4,bnow,3,verified,results/matched/runs/mfina/bnow/r3/replay/summary.json,gs://hpml-team10/results/runs/mfina/bnow/r3
 l4,ema,1,verified,results/matched/runs/mf16a/ema/r1/replay/summary.json,gs://hpml-team10/results/runs/mf16a/ema/r1
 l4,ema,2,verified,results/matched/runs/mr16a/ema/r2/replay/summary.json,gs://hpml-team10/results/runs/mr16a/ema/r2
-l4,ema,3,outstanding,,
+l4,ema,3,verified,results/matched/runs/mfina/ema/r3/replay/summary.json,gs://hpml-team10/results/runs/mfina/ema/r3
 l4,dist,1,verified,results/matched/runs/mf16a/dist/r1/replay/summary.json,gs://hpml-team10/results/runs/mf16a/dist/r1
 l4,dist,2,verified,results/matched/runs/mr16a/dist/r2/replay/summary.json,gs://hpml-team10/results/runs/mr16a/dist/r2
-l4,dist,3,outstanding,,
+l4,dist,3,verified,results/matched/runs/mfina/dist/r3/replay/summary.json,gs://hpml-team10/results/runs/mfina/dist/r3
 l4,cost_release,1,verified,results/matched/runs/mf16a/cost_release/r1/replay/summary.json,gs://hpml-team10/results/runs/mf16a/cost_release/r1
 l4,cost_release,2,verified,results/matched/runs/mr16a/cost_release/r2/replay/summary.json,gs://hpml-team10/results/runs/mr16a/cost_release/r2
 l4,cost_release,3,outstanding,,
