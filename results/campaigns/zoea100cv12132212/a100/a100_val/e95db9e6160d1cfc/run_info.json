@@ -1,0 +1,49 @@
+{
+  "date": "2026-12-14T00:52:28+0000",
+  "host": "76b32b61a5bd",
+  "storage_bucket": "gs://hpml-team10",
+  "device": "gpu",
+  "accelerator": "nvidia-tesla-a100",
+  "gpu": "NVIDIA A100-SXM4-40GB, 580.82.07, 40960 MiB",
+  "batch_invariant": false,
+  "gpu_compiler_cache": "/data/gpu-cache/30b1a9482394dc501de5b3703d1e85074e0d9238",
+  "gpu_environment": {
+    "PYTHONHASHSEED": "0",
+    "CUBLAS_WORKSPACE_CONFIG": ":4096:8"
+  },
+  "image": "colab-venv:30b1a9482394",
+  "image_id": null,
+  "base_image": "vllm/vllm-openai@sha256:d825baf9ce4b1b6bfc5ecc7b79880c7e6748c65a72d697ce3d47607aafa84c6e",
+  "base_image_digest": "vllm/vllm-openai@sha256:d825baf9ce4b1b6bfc5ecc7b79880c7e6748c65a72d697ce3d47607aafa84c6e",
+  "dev": true,
+  "vllm_fork_commit": "30b1a9482394dc501de5b3703d1e85074e0d9238",
+  "vllm_base_commit": "7b77ed581d92fa14e34ab43344837bb1ca1b4257",
+  "tpu_inference_fork_commit": null,
+  "hpml_team10_commit": "8e2fa1b690f4a83555a9b3b16e8214994fd0ee0f",
+  "model": "Qwen3-4B",
+  "serve_args": [
+    "--served-model-name",
+    "Qwen3-4B",
+    "--port",
+    "8000",
+    "--enable-prefix-caching",
+    "--enable-prompt-tokens-details",
+    "--generation-config",
+    "vllm",
+    "--max-model-len",
+    "32768",
+    "--gpu-memory-utilization",
+    "0.90",
+    "--kv-cache-dtype",
+    "auto",
+    "--block-size",
+    "32",
+    "--num-gpu-blocks-override",
+    "2243",
+    "--no-async-scheduling"
+  ],
+  "colab": {
+    "runner": "Colab A100, venv instead of Docker",
+    "torch": "2.14.0+cu130"
+  }
+}
