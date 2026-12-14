@@ -25,6 +25,18 @@ Use the same warm TraceLab history for each Continuum variant. Check each new VM
 
 ## Run and audit
 
+### Extending the comparison to v6e
+
+Use `v6e` as the matched target and `v6e-1` as the cloud accelerator. The v6e extension has its own first-round gate. It requires eight verified policies before either later repetition. Each measurement uses the original 16K workload and the same 50,912-token cache limit. A dry run lists the outstanding slots.
+
+```bash
+python bench/scripts/matched.py v6e --rounds 1
+```
+
+Run `PROFILE_RUN="$fresh" bash bench/profile.sh` on the standard build and the two calibration replays below on the step-logging build. After fitting, archive the standard build's checked prefill profile at `results/matched/calibration/v6e/prefill_profile.json`. Stage the same file as `profiles/v6e-1.json` in the worker bucket. The cost policy checks its digest before replay. Use a separate prefix for every worker. For four workers, one possible partition is `baseline always_hold`, `continuum cost`, `bnow ema` and `dist cost_release`.
+
+### Shared procedure
+
 Use the pinned build and deployment instructions in [RERUN_PLAN.md](RERUN_PLAN.md). Set the device to v5e or l4. On L4 also set VLLM_BATCH_INVARIANT=1. Each execution uses a fresh prefix. Perform the device probes on the chosen build. For calibration, provision with STEP_LOG_BUILD=1 and run the following on the VM.
 
 ```bash
