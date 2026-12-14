@@ -59,6 +59,10 @@ The simulated pressure points keep the original block counts. Their 64-sequence 
 
 ## L4 substitutions
 
+The short workload archives are `pilbe` and `pfixe`. The 32k runs are distributed across `cg92ca`, `cgs2a`, `crea` and `lastcalj`. The inventory gives the exact storage path for each run. The step-logging build uses the same serving code for calibration and held-out jobs, with step logging enabled only for calibration.
+
+The initial L4 fit used both seed-1 inputs and nine available seed-0 validation runs. To reproduce an interim check, assemble only the IDs in the corresponding `sources.json` and pass `--allow-partial-validation` to `calibrate_l4.py`. The flag requires both training runs and at least one held-out run. It lists the missing validation cases explicitly. The full check below requires all 12 held-out cases. The simulation grid uses the fitted timing model and retains the original 5,800 tokens/s fallback for cost-aware release when a workload omitted that parameter.
+
 For an interrupted standard L4 campaign, pass a fresh name and the remaining 16-character source IDs to `bash bench/run_l4.sh`. With no IDs the runner schedules the entire original L4 group. The repeated baseline gate applies to every VM.
 
 The former RTX 5080 workloads have separate suite names. Use `--suite calib exp1` on an L4 built with step logging and `--suite pilot test_continuum test_experiment test_gapmodel` for the other 12 jobs. The calibration and validation configuration uses synchronous scheduling, 32-token blocks, a 2,048-token step budget, 256 sequence slots and FP8 KV. The L4 calibration reads CUDA graph sizes directly from each server log. Run the following commands only after checking all 14 calibration and held-out runs. L4_DIR must contain the downloaded calib and exp1 folders.

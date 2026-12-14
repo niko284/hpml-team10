@@ -1,5 +1,18 @@
 # HPML Team 10: hardware-aware KV-cache retention for agents (GPU vs. TPU)
 
+## Verified results
+
+| Data | Coverage |
+|---|---|
+| [Matched hardware measurements](results/matched/measurements.csv) | Eight policies on L4 and TPU v5e, three repetitions each. [Workload and control reuse](docs/MATCHED.md) |
+| [Rerun inventory](results/rerun_status.csv) | One row per original configuration. Filter by `status` to separate verified, outstanding and excluded rows. The device column identifies L4 substitutions. |
+| [TPU validation](results/calibration/v5e/validation.json) | Six held-out hardware runs. [Fit inputs](results/calibration/v5e/sources.json) |
+| [L4 validation](results/calibration/l4/validation.json) | See [input IDs and held-out coverage](results/calibration/l4/sources.json) for the exact set of hardware replays compared with simulation. |
+
+Ten rows of the matched comparison also appear in the inventory. Count them once when reporting the total number of hardware runs.
+
+## Repository layout
+
 One repository for both platforms. The same vLLM fork, scheduler, trace and replay client run on a
 Google Cloud GPU VM and a TPU VM; only the model execution layer underneath differs.
 
