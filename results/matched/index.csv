@@ -50,13 +50,13 @@ l4,cost_release,3,verified,results/matched/runs/mfina/cost_release/r3/replay/sum
 v6e,baseline,1,verified,results/matched/runs/sixctrlnl/baseline/r1/replay/summary.json,gs://hpml-team10/results/runs/sixctrlnl/baseline/r1
 v6e,baseline,2,outstanding,,
 v6e,baseline,3,outstanding,,
-v6e,continuum,1,outstanding,,
+v6e,continuum,1,verified,results/matched/runs/sixctrlnl/continuum/r1/replay/summary.json,gs://hpml-team10/results/runs/sixctrlnl/continuum/r1
 v6e,continuum,2,outstanding,,
 v6e,continuum,3,outstanding,,
 v6e,cost,1,outstanding,,
 v6e,cost,2,outstanding,,
 v6e,cost,3,outstanding,,
-v6e,always_hold,1,outstanding,,
+v6e,always_hold,1,verified,results/matched/runs/sixctrlnl/always_hold/r1/replay/summary.json,gs://hpml-team10/results/runs/sixctrlnl/always_hold/r1
 v6e,always_hold,2,outstanding,,
 v6e,always_hold,3,outstanding,,
 v6e,bnow,1,outstanding,,

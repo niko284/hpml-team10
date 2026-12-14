@@ -527,6 +527,17 @@
     "summary": "results/matched/runs/mtr3b/ema/r3/replay/summary.json",
     "workload": "fd658370d364b529c2d6b308404cb7e15eaeb083164e7478155da9dd80998fdd"
   },
+  "v6e/always_hold/1": {
+    "engine": "3f1bb0be1df12b821f086cd89e34bddd1382301a",
+    "image": "vllm/vllm-tpu@sha256:86b343daa7245585b18b93aeeb8d1945d796aa0a0136cd546c92fbb569f27ac1",
+    "pins": 488,
+    "project": "95b9c69b761107042cd904798729b50d203d8cb4",
+    "raw": "gs://hpml-team10/results/runs/sixctrlnl/always_hold/r1",
+    "reused": false,
+    "source": "cf24e399f492967ec0c762c7fd0d44d954626cc6ecec8cd7296ae1ccad055fb1",
+    "summary": "results/matched/runs/sixctrlnl/always_hold/r1/replay/summary.json",
+    "workload": "fd658370d364b529c2d6b308404cb7e15eaeb083164e7478155da9dd80998fdd"
+  },
   "v6e/baseline/1": {
     "engine": "3f1bb0be1df12b821f086cd89e34bddd1382301a",
     "image": "vllm/vllm-tpu@sha256:86b343daa7245585b18b93aeeb8d1945d796aa0a0136cd546c92fbb569f27ac1",
@@ -536,6 +547,17 @@
     "reused": false,
     "source": "0f552723bdbd73dd70afe5b265aa7e722a03a531732a98b2fe522899344cf984",
     "summary": "results/matched/runs/sixctrlnl/baseline/r1/replay/summary.json",
+    "workload": "fd658370d364b529c2d6b308404cb7e15eaeb083164e7478155da9dd80998fdd"
+  },
+  "v6e/continuum/1": {
+    "engine": "3f1bb0be1df12b821f086cd89e34bddd1382301a",
+    "image": "vllm/vllm-tpu@sha256:86b343daa7245585b18b93aeeb8d1945d796aa0a0136cd546c92fbb569f27ac1",
+    "pins": 123,
+    "project": "95b9c69b761107042cd904798729b50d203d8cb4",
+    "raw": "gs://hpml-team10/results/runs/sixctrlnl/continuum/r1",
+    "reused": false,
+    "source": "059c9e0d92eb233bf7a0b03c2148c282eeba8072c623c3fd8a03a842b977c04b",
+    "summary": "results/matched/runs/sixctrlnl/continuum/r1/replay/summary.json",
     "workload": "fd658370d364b529c2d6b308404cb7e15eaeb083164e7478155da9dd80998fdd"
   }
 }
