@@ -98,6 +98,17 @@
     "summary": "results/matched/runs/mtfirsta/always_hold/r1/replay/summary.json",
     "workload": "fd658370d364b529c2d6b308404cb7e15eaeb083164e7478155da9dd80998fdd"
   },
+  "v5e/always_hold/2": {
+    "engine": "3f1bb0be1df12b821f086cd89e34bddd1382301a",
+    "image": "vllm/vllm-tpu@sha256:86b343daa7245585b18b93aeeb8d1945d796aa0a0136cd546c92fbb569f27ac1",
+    "pins": 488,
+    "project": "147b45636ab100130075e8b58d294e5caa83abde",
+    "raw": "gs://hpml-team10/results/runs/mtr23/always_hold/r2",
+    "reused": false,
+    "source": "c2061094ea7fe1192188b8c232ac953f328c556c183fc6c3a507322fcd7d4957",
+    "summary": "results/matched/runs/mtr23/always_hold/r2/replay/summary.json",
+    "workload": "fd658370d364b529c2d6b308404cb7e15eaeb083164e7478155da9dd80998fdd"
+  },
   "v5e/baseline/1": {
     "engine": "3f1bb0be1df12b821f086cd89e34bddd1382301a",
     "image": "vllm/vllm-tpu@sha256:86b343daa7245585b18b93aeeb8d1945d796aa0a0136cd546c92fbb569f27ac1",
@@ -140,6 +151,28 @@
     "reused": false,
     "source": "dfdb4800723e0ee6fe8584da2976b2673939c20ff1f30633e98b8b290695d822",
     "summary": "results/matched/runs/mtfirsta/bnow/r1/replay/summary.json",
+    "workload": "fd658370d364b529c2d6b308404cb7e15eaeb083164e7478155da9dd80998fdd"
+  },
+  "v5e/bnow/2": {
+    "engine": "3f1bb0be1df12b821f086cd89e34bddd1382301a",
+    "image": "vllm/vllm-tpu@sha256:86b343daa7245585b18b93aeeb8d1945d796aa0a0136cd546c92fbb569f27ac1",
+    "pins": 488,
+    "project": "147b45636ab100130075e8b58d294e5caa83abde",
+    "raw": "gs://hpml-team10/results/runs/mtr23/bnow/r2",
+    "reused": false,
+    "source": "eaa98b4e9d514e461435d5d2cff5fc8d5006a6131be09e3e5ffe457ffdd89eef",
+    "summary": "results/matched/runs/mtr23/bnow/r2/replay/summary.json",
+    "workload": "fd658370d364b529c2d6b308404cb7e15eaeb083164e7478155da9dd80998fdd"
+  },
+  "v5e/bnow/3": {
+    "engine": "3f1bb0be1df12b821f086cd89e34bddd1382301a",
+    "image": "vllm/vllm-tpu@sha256:86b343daa7245585b18b93aeeb8d1945d796aa0a0136cd546c92fbb569f27ac1",
+    "pins": 488,
+    "project": "147b45636ab100130075e8b58d294e5caa83abde",
+    "raw": "gs://hpml-team10/results/runs/mtr23/bnow/r3",
+    "reused": false,
+    "source": "a12fc8f905823762569fc725a61fac9e54504cb444dc17fcc9b44aeab2574e38",
+    "summary": "results/matched/runs/mtr23/bnow/r3/replay/summary.json",
     "workload": "fd658370d364b529c2d6b308404cb7e15eaeb083164e7478155da9dd80998fdd"
   },
   "v5e/continuum/1": {
@@ -219,6 +252,17 @@
     "summary": "results/matched/runs/mtfirsta/cost_release/r1/replay/summary.json",
     "workload": "fd658370d364b529c2d6b308404cb7e15eaeb083164e7478155da9dd80998fdd"
   },
+  "v5e/cost_release/2": {
+    "engine": "3f1bb0be1df12b821f086cd89e34bddd1382301a",
+    "image": "vllm/vllm-tpu@sha256:86b343daa7245585b18b93aeeb8d1945d796aa0a0136cd546c92fbb569f27ac1",
+    "pins": 488,
+    "project": "147b45636ab100130075e8b58d294e5caa83abde",
+    "raw": "gs://hpml-team10/results/runs/mtr23/cost_release/r2",
+    "reused": false,
+    "source": "9502b5814c843d9b13d329f7a6afbdd343ff0a06fa5a5470a4365c41555e3892",
+    "summary": "results/matched/runs/mtr23/cost_release/r2/replay/summary.json",
+    "workload": "fd658370d364b529c2d6b308404cb7e15eaeb083164e7478155da9dd80998fdd"
+  },
   "v5e/dist/1": {
     "engine": "3f1bb0be1df12b821f086cd89e34bddd1382301a",
     "image": "vllm/vllm-tpu@sha256:86b343daa7245585b18b93aeeb8d1945d796aa0a0136cd546c92fbb569f27ac1",
@@ -230,6 +274,17 @@
     "summary": "results/matched/runs/mtfirsta/dist/r1/replay/summary.json",
     "workload": "fd658370d364b529c2d6b308404cb7e15eaeb083164e7478155da9dd80998fdd"
   },
+  "v5e/dist/2": {
+    "engine": "3f1bb0be1df12b821f086cd89e34bddd1382301a",
+    "image": "vllm/vllm-tpu@sha256:86b343daa7245585b18b93aeeb8d1945d796aa0a0136cd546c92fbb569f27ac1",
+    "pins": 488,
+    "project": "147b45636ab100130075e8b58d294e5caa83abde",
+    "raw": "gs://hpml-team10/results/runs/mtr23/dist/r2",
+    "reused": false,
+    "source": "7db5733159e688d37ed992f4fd583eb928703b64b857298a0521911ca6749f53",
+    "summary": "results/matched/runs/mtr23/dist/r2/replay/summary.json",
+    "workload": "fd658370d364b529c2d6b308404cb7e15eaeb083164e7478155da9dd80998fdd"
+  },
   "v5e/ema/1": {
     "engine": "3f1bb0be1df12b821f086cd89e34bddd1382301a",
     "image": "vllm/vllm-tpu@sha256:86b343daa7245585b18b93aeeb8d1945d796aa0a0136cd546c92fbb569f27ac1",
@@ -239,6 +294,17 @@
     "reused": false,
     "source": "70ea98e5fb47e808845baf2fa61eb9183e732b75f8a959d23ff06ddc88536a19",
     "summary": "results/matched/runs/mtfirsta/ema/r1/replay/summary.json",
+    "workload": "fd658370d364b529c2d6b308404cb7e15eaeb083164e7478155da9dd80998fdd"
+  },
+  "v5e/ema/2": {
+    "engine": "3f1bb0be1df12b821f086cd89e34bddd1382301a",
+    "image": "vllm/vllm-tpu@sha256:86b343daa7245585b18b93aeeb8d1945d796aa0a0136cd546c92fbb569f27ac1",
+    "pins": 488,
+    "project": "147b45636ab100130075e8b58d294e5caa83abde",
+    "raw": "gs://hpml-team10/results/runs/mtr23/ema/r2",
+    "reused": false,
+    "source": "f9409f56dc03507184c1e0e3395f8a54d1e03bd71edc2bb0c779ea5edc3a1926",
+    "summary": "results/matched/runs/mtr23/ema/r2/replay/summary.json",
     "workload": "fd658370d364b529c2d6b308404cb7e15eaeb083164e7478155da9dd80998fdd"
   }
 }
