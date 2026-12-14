@@ -97,7 +97,7 @@ b4bff47f041d9a65b32e7bd6fbcfb7d91a0b9738e41b0a32675a7343904695d8,exp1,hardware,r
 dd35dd0c9d4204c49521715754faa1f9c480274a44b69a3e1b4973594cf63edd,exp1,hardware,rtx5080,outstanding,,,,,,,
 9b6823a72f62607cc55cde16458484b3412dd16b4fd88cc785bc6537128a52d9,exp1,hardware,rtx5080,outstanding,,,,,,,
 59bb21ee09fb1a00b7e9f0295b4de28b484f283c9c97ecb73e1ad878ee9c91fc,exp1,hardware,rtx5080,outstanding,,,,,,,
-d0cc1aef4ea7a4d9bc37c87c0bab548128ad65d905b51a4ce243cd43bdc2c4ff,exp1,hardware,rtx5080,outstanding,,,,,,,
+d0cc1aef4ea7a4d9bc37c87c0bab548128ad65d905b51a4ce243cd43bdc2c4ff,exp1,hardware,rtx5080,verified,nvidia-l4,92ab165d00b25305fd5280a7006eb22ec76f60ce,30b1a9482394dc501de5b3703d1e85074e0d9238,1893,results/campaigns/cg92ca/l4/exp1/d0cc1aef4ea7a4d9/replay/summary.json,gs://hpml-tpu-01736-team10-l4/results/runs/cg92ca/l4/exp1/d0cc1aef4ea7a4d9,True
 d24667a8e658ff2a214ce223e2259542e452f7c5a933efaa1897eaf14657c1a0,exp1,hardware,rtx5080,outstanding,,,,,,,
 5d990612b98f0f6b3cc627d461ff483d653043dc308cee8433bdcb2352849c30,exp1,hardware,rtx5080,verified,nvidia-l4,92ab165d00b25305fd5280a7006eb22ec76f60ce,30b1a9482394dc501de5b3703d1e85074e0d9238,1893,results/campaigns/cg92ca/l4/exp1/5d990612b98f0f6b/replay/summary.json,gs://hpml-tpu-01736-team10-l4/results/runs/cg92ca/l4/exp1/5d990612b98f0f6b,True
 0b6b06839451edf1cc042558b10269cede1e73489d06cbfbca536a58997bb5fe,exp1,hardware,rtx5080,verified,nvidia-l4,92ab165d00b25305fd5280a7006eb22ec76f60ce,30b1a9482394dc501de5b3703d1e85074e0d9238,1893,results/campaigns/cg92ca/l4/exp1/0b6b06839451edf1/replay/summary.json,gs://hpml-tpu-01736-team10-l4/results/runs/cg92ca/l4/exp1/0b6b06839451edf1,True
