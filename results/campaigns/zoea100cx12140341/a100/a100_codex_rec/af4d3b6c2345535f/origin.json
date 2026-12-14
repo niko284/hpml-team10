@@ -1,0 +1,21 @@
+{
+  "repo": "continuum_gpu",
+  "revision": "a7e4e8e",
+  "summary_path": "runs/a100_codex_rec/codex/s0/paper_ttl_c27/replay/summary.json",
+  "summary_sha256": "af4d3b6c2345535f72fd1c41063f80631a9be8ddcefdc12e75ad4d262a6f027b",
+  "execution": "hardware",
+  "suite": "a100_codex_rec",
+  "workload": "codex",
+  "original_tag": "paper_ttl_c27_s0",
+  "max_context": "32768",
+  "concurrency": "27",
+  "num_sessions": "108",
+  "seed": "0",
+  "gap_model": "trace",
+  "gap_seed": "0",
+  "gap_cap": "",
+  "hardware_replay_seconds": "2246.1",
+  "status": "pending",
+  "new_run_id": "",
+  "notes": ""
+}
