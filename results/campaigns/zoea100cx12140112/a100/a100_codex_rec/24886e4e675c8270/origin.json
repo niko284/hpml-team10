@@ -1,0 +1,21 @@
+{
+  "repo": "continuum_gpu",
+  "revision": "a7e4e8e",
+  "summary_path": "runs/a100_codex_rec/codex/s0/always_hold_c27/replay/summary.json",
+  "summary_sha256": "24886e4e675c82709cb1fb2dbf72925a8e3eeb99f023b4028cbb395da7a74a49",
+  "execution": "hardware",
+  "suite": "a100_codex_rec",
+  "workload": "codex",
+  "original_tag": "always_hold_c27_s0",
+  "max_context": "32768",
+  "concurrency": "27",
+  "num_sessions": "108",
+  "seed": "0",
+  "gap_model": "trace",
+  "gap_seed": "0",
+  "gap_cap": "",
+  "hardware_replay_seconds": "2163.984",
+  "status": "pending",
+  "new_run_id": "",
+  "notes": ""
+}
