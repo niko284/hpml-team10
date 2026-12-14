@@ -65,6 +65,17 @@
     "summary": "results/matched/runs/mf16a/cost_release/r1/replay/summary.json",
     "workload": "fd658370d364b529c2d6b308404cb7e15eaeb083164e7478155da9dd80998fdd"
   },
+  "l4/cost_release/2": {
+    "engine": "3f1bb0be1df12b821f086cd89e34bddd1382301a",
+    "image": "vllm/vllm-openai@sha256:d825baf9ce4b1b6bfc5ecc7b79880c7e6748c65a72d697ce3d47607aafa84c6e",
+    "pins": 488,
+    "project": "147b45636ab100130075e8b58d294e5caa83abde",
+    "raw": "gs://hpml-team10/results/runs/mr16a/cost_release/r2",
+    "reused": false,
+    "source": "f95c16dbc1e425c9e615afd8a45f4fcb75a9db45be2d581b8cb6b02a466f2128",
+    "summary": "results/matched/runs/mr16a/cost_release/r2/replay/summary.json",
+    "workload": "fd658370d364b529c2d6b308404cb7e15eaeb083164e7478155da9dd80998fdd"
+  },
   "l4/dist/1": {
     "engine": "3f1bb0be1df12b821f086cd89e34bddd1382301a",
     "image": "vllm/vllm-openai@sha256:d825baf9ce4b1b6bfc5ecc7b79880c7e6748c65a72d697ce3d47607aafa84c6e",
@@ -76,6 +87,17 @@
     "summary": "results/matched/runs/mf16a/dist/r1/replay/summary.json",
     "workload": "fd658370d364b529c2d6b308404cb7e15eaeb083164e7478155da9dd80998fdd"
   },
+  "l4/dist/2": {
+    "engine": "3f1bb0be1df12b821f086cd89e34bddd1382301a",
+    "image": "vllm/vllm-openai@sha256:d825baf9ce4b1b6bfc5ecc7b79880c7e6748c65a72d697ce3d47607aafa84c6e",
+    "pins": 488,
+    "project": "147b45636ab100130075e8b58d294e5caa83abde",
+    "raw": "gs://hpml-team10/results/runs/mr16a/dist/r2",
+    "reused": false,
+    "source": "b0d4861398681c4e054dd89ebdb0a571237af37c5957f9d483cf474ab8cf9af8",
+    "summary": "results/matched/runs/mr16a/dist/r2/replay/summary.json",
+    "workload": "fd658370d364b529c2d6b308404cb7e15eaeb083164e7478155da9dd80998fdd"
+  },
   "l4/ema/1": {
     "engine": "3f1bb0be1df12b821f086cd89e34bddd1382301a",
     "image": "vllm/vllm-openai@sha256:d825baf9ce4b1b6bfc5ecc7b79880c7e6748c65a72d697ce3d47607aafa84c6e",
@@ -85,6 +107,17 @@
     "reused": false,
     "source": "e5d4ccaa78b0ee39113999bd3d85dcbbf9afe5d517cb330ba0534f8c01ae686c",
     "summary": "results/matched/runs/mf16a/ema/r1/replay/summary.json",
+    "workload": "fd658370d364b529c2d6b308404cb7e15eaeb083164e7478155da9dd80998fdd"
+  },
+  "l4/ema/2": {
+    "engine": "3f1bb0be1df12b821f086cd89e34bddd1382301a",
+    "image": "vllm/vllm-openai@sha256:d825baf9ce4b1b6bfc5ecc7b79880c7e6748c65a72d697ce3d47607aafa84c6e",
+    "pins": 488,
+    "project": "147b45636ab100130075e8b58d294e5caa83abde",
+    "raw": "gs://hpml-team10/results/runs/mr16a/ema/r2",
+    "reused": false,
+    "source": "0d5d8a615b8ee27dd0c2920cbe340632aea9cd78530da1757effa31261dd4038",
+    "summary": "results/matched/runs/mr16a/ema/r2/replay/summary.json",
     "workload": "fd658370d364b529c2d6b308404cb7e15eaeb083164e7478155da9dd80998fdd"
   },
   "v5e/always_hold/1": {
