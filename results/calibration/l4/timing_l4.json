@@ -1,0 +1,164 @@
+{
+ "meta": {
+  "calibration_runs": [
+   "/mnt/c/Users/nbala/Documents/GitHub/hpml-team10/results/raw/calcombined/l4/calib/36cb49d679cad926",
+   "/mnt/c/Users/nbala/Documents/GitHub/hpml-team10/results/raw/calcombined/l4/calib/90390ef9ce57c044"
+  ],
+  "features": {
+   "exec": [
+    "const",
+    "tokens_padded_k",
+    "prefill_attn_Mpairs",
+    "decode_kv_k",
+    "reqs_10"
+   ],
+   "sched": [
+    "const",
+    "scheduled_10",
+    "waiting_10",
+    "pinned_10",
+    "new_prompt_kblocks"
+   ],
+   "update": [
+    "const",
+    "scheduled_10",
+    "finished"
+   ],
+   "gap": [
+    "const",
+    "added",
+    "added_prompt_10k"
+   ],
+   "frontend": [
+    "const_s",
+    "per_10k_prompt_tokens_s"
+   ]
+  },
+  "units": "seconds",
+  "fit_report": [
+   "### In-sample (fit on all calibration runs)",
+   "- 36cb49d679cad926: 14317 steps; exec R\u00b2 0.997; per-step |err| graph 9.5% (n=13910), eager 1.2% (n=403); busy time actual 1320.9 s vs model 1336.7 s (+1.20%)",
+   "- 90390ef9ce57c044: 46157 steps; exec R\u00b2 0.996; per-step |err| graph 4.2% (n=45773), eager 1.6% (n=370); busy time actual 4051.4 s vs model 4035.6 s (-0.39%)",
+   "### Leave-one-run-out: fit without 36cb49d679cad926, test on it",
+   "- 36cb49d679cad926: 14317 steps; exec R\u00b2 0.988; per-step |err| graph 16.0% (n=13910), eager 5.8% (n=403); busy time actual 1320.9 s vs model 1220.7 s (-7.59%)",
+   "### Leave-one-run-out: fit without 90390ef9ce57c044, test on it",
+   "- 90390ef9ce57c044: 46157 steps; exec R\u00b2 0.978; per-step |err| graph 10.7% (n=45773), eager 1.7% (n=370); busy time actual 4051.4 s vs model 4167.8 s (+2.87%)",
+   "- frontend fe_in: median 6.2 ms, p90 9.2 ms",
+   "- frontend first: median 12.1 ms, p90 17.6 ms",
+   "- frontend last: median 2.5 ms, p90 3.1 ms"
+  ],
+  "frontend_in": [
+   0.0019039049303236845,
+   0.0026241743245559498
+  ],
+  "setup_idle_engine": [
+   0.02536645603602332,
+   -0.006626591882654155
+  ],
+  "n_idle_adds": 19,
+  "block_size": 32
+ },
+ "exec": {
+  "graph": [
+   0.06517031169506511,
+   0.09060542040203215,
+   0.024801794284753594,
+   0.0002598739536846791,
+   -0.013045163888667886
+  ],
+  "eager": [
+   0.035390286001673474,
+   0.1453344591477409,
+   0.024465727537475206,
+   0.00031090746981305534,
+   0.011321225293320709
+  ]
+ },
+ "sched": [
+  0.00010050247308902902,
+  0.000171805524181396,
+  0.0009207030595288713,
+  2.7589569418987422e-05,
+  0.0016119757727104367
+ ],
+ "update": [
+  9.963157738595865e-05,
+  0.00011838830026408837,
+  0.0004282736743923487
+ ],
+ "gap": [
+  0.00010545928766188481,
+  5.6699958044062465e-05,
+  -1.5752520823396543e-06
+ ],
+ "frontend": {
+  "in": [
+   0.027270360966347003,
+   -0.004002417558098205
+  ],
+  "first": [
+   0.004251478369013221,
+   0.004761661221219169
+  ],
+  "last": [
+   0.002831573342456164,
+   -5.568066702096511e-05
+  ]
+ },
+ "padding": {
+  "kind": "cuda_graph",
+  "capture_sizes": [
+   1,
+   2,
+   4,
+   8,
+   16,
+   24,
+   32,
+   40,
+   48,
+   56,
+   64,
+   72,
+   80,
+   88,
+   96,
+   104,
+   112,
+   120,
+   128,
+   136,
+   144,
+   152,
+   160,
+   168,
+   176,
+   184,
+   192,
+   200,
+   208,
+   216,
+   224,
+   232,
+   240,
+   248,
+   256,
+   272,
+   288,
+   304,
+   320,
+   336,
+   352,
+   368,
+   384,
+   400,
+   416,
+   432,
+   448,
+   464,
+   480,
+   496,
+   512
+  ]
+ }
+}
