@@ -2,3 +2,4 @@
 * text=auto
 *.sh text eol=lf
 *.patch -text -diff
+results/matched/calibration/*/prefill_profile.json text eol=lf
