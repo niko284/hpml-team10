@@ -1,0 +1,22 @@
+{
+  "repo": "continuum_gpu",
+  "revision": "a7e4e8e",
+  "summary_path": "runs/test_continuum/replay_r1/summary.json",
+  "summary_sha256": "2dc9b15350f630f78a46bbe7fb6611b63edbbba15f47ee1104dafb35bb6c2a47",
+  "execution": "hardware",
+  "suite": "test_continuum",
+  "workload": "swebench",
+  "original_tag": "replay_r1",
+  "max_context": "16384",
+  "concurrency": "2",
+  "num_sessions": "4",
+  "seed": "0",
+  "gap_model": "",
+  "gap_seed": "",
+  "gap_cap": "",
+  "hardware_replay_seconds": "42.218",
+  "status": "changed-config",
+  "new_run_id": "",
+  "notes": "L4 substitution for historical RTX 5080. Pilot settings reconstructed from bench/RESULTS.md.",
+  "device": "nvidia-l4"
+}
