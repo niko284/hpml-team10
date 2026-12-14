@@ -89,7 +89,7 @@ e95db9e6160d1cfc903260403c4ae7572d3e77bee1e8897167f35d1f87249c0a,a100_val,hardwa
 4585a5dd063f8e716c76ef9f2ba5f8b87a43528adce21e6d75b929d3ccc4f606,a100_val,hardware,nvidia-tesla-a100,out_of_scope,,,,,,,
 86b87ae0766554d857b3906a4a5da1c0e2b38221612c47231bbc0d5d2d388a60,a100_val,hardware,nvidia-tesla-a100,out_of_scope,,,,,,,
 36cb49d679cad926fde2281a7745f56783a70e21e24ce66ddc39d87276b204bd,calib,hardware,rtx5080,verified,nvidia-l4,92ab165d00b25305fd5280a7006eb22ec76f60ce,30b1a9482394dc501de5b3703d1e85074e0d9238,427,results/campaigns/cg92ca/l4/calib/36cb49d679cad926/replay/summary.json,gs://hpml-tpu-01736-team10-l4/results/runs/cg92ca/l4/calib/36cb49d679cad926,True
-90390ef9ce57c0449b8d66b8f816859e7165f86ce0286b52c07d79d2ae48d18c,calib,hardware,rtx5080,outstanding,,,,,,,
+90390ef9ce57c0449b8d66b8f816859e7165f86ce0286b52c07d79d2ae48d18c,calib,hardware,rtx5080,verified,nvidia-l4,f73a66dc55944f235ca7b57f225f76d5a302ac0f,30b1a9482394dc501de5b3703d1e85074e0d9238,707,results/campaigns/lastcalj/l4/calib/90390ef9ce57c044/replay/summary.json,gs://hpml-team10/results/runs/lastcalj/l4/calib/90390ef9ce57c044,True
 1ddead3c258b87cae09dac403a0aebf2eeabf907c7d9a58046ef161096095f48,exp1,hardware,rtx5080,outstanding,,,,,,,
 669ae5d661bac1dd8bb6656f9efdc88c73bf68abe74f39605f3e9f6c90d699a6,exp1,hardware,rtx5080,outstanding,,,,,,,
 9a2e75ffc6c459365b46d38b3c6642afc7fcc4c3e5ead6ba0b12992217d9f492,exp1,hardware,rtx5080,outstanding,,,,,,,
