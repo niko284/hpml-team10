@@ -1,0 +1,31 @@
+{
+  "target": "v6e",
+  "sources": [
+    {
+      "source": "ed97483b6b1e5ded0de891d01a96849f43d6715cfe6307b3d35df4ed7d6221b6",
+      "requests": 232,
+      "missing_ttft": 0,
+      "engine": "30b1a9482394dc501de5b3703d1e85074e0d9238",
+      "image": "vllm/vllm-tpu@sha256:86b343daa7245585b18b93aeeb8d1945d796aa0a0136cd546c92fbb569f27ac1",
+      "project": "95b9c69b761107042cd904798729b50d203d8cb4",
+      "path": "sixfitnl/fit_s1",
+      "steps": 4821,
+      "sha256": "8af9383d46377e6d7444e0cef026284926864f0495c36697b922a152123e2a40"
+    },
+    {
+      "source": "80f8585fdc5c2244a34f70cf7575d1237b3bb74a8d03a2bf8ca2960667830f5a",
+      "requests": 248,
+      "missing_ttft": 0,
+      "engine": "30b1a9482394dc501de5b3703d1e85074e0d9238",
+      "image": "vllm/vllm-tpu@sha256:86b343daa7245585b18b93aeeb8d1945d796aa0a0136cd546c92fbb569f27ac1",
+      "project": "95b9c69b761107042cd904798729b50d203d8cb4",
+      "path": "sixfitnl/fit_s32",
+      "steps": 4464,
+      "sha256": "aa7ab53d149fcc0d79b761c9478001ec781e2aae99b371252ae7d89d16568308"
+    }
+  ],
+  "sha256": "e9d8fe5614f8d0e593f31b49d22950e83fc194b5fa4e74465319c52dc9672468",
+  "timing_sha256": "e1f9c6258bbe94be9c37da6e68e82ee7eb0c700b4bafb79dbdd377c97d346830",
+  "prefill_tps": 44684.93628905568,
+  "kappa": 2
+}
