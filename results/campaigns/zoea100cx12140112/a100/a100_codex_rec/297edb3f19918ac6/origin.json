@@ -1,0 +1,21 @@
+{
+  "repo": "continuum_gpu",
+  "revision": "a7e4e8e",
+  "summary_path": "runs/a100_codex_rec/codex/s0/cost_release_c27/replay/summary.json",
+  "summary_sha256": "297edb3f19918ac6c90e9dbfe82facf0dbadd719044c1ce52e9a1558e90db633",
+  "execution": "hardware",
+  "suite": "a100_codex_rec",
+  "workload": "codex",
+  "original_tag": "cost_release_c27_s0",
+  "max_context": "32768",
+  "concurrency": "27",
+  "num_sessions": "108",
+  "seed": "0",
+  "gap_model": "trace",
+  "gap_seed": "0",
+  "gap_cap": "",
+  "hardware_replay_seconds": "2147.494",
+  "status": "pending",
+  "new_run_id": "",
+  "notes": ""
+}
