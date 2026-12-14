@@ -1,0 +1,53 @@
+{
+  "suite": "matched",
+  "target": "l4",
+  "tag": "bnow_c16",
+  "settings": {
+    "args": {
+      "source": "swebench",
+      "num_sessions": 48,
+      "min_turns": 5,
+      "max_context": 16384,
+      "max_output": null,
+      "concurrency": 16,
+      "session_rate": null,
+      "gap_model": "data/gap_models/tracelab_claude_v0.0.1.json",
+      "gap_seed": 0,
+      "gap_cap": 60.0,
+      "time_scale": 1.0,
+      "seed": 0,
+      "block_size": 32,
+      "tag": "bnow_c16",
+      "warmup": true,
+      "settle": 10.0
+    },
+    "requests": 536,
+    "sessions": 48,
+    "trace_sha256": "facf97c7bc718cb4551af537507cca2d128069df8fe24f8116998f6068caf516",
+    "device": "nvidia-l4",
+    "serve_args": [
+      "--max-model-len",
+      "16384",
+      "--block-size",
+      "32",
+      "--num-gpu-blocks-override",
+      "1591"
+    ]
+  },
+  "policy": "bnow",
+  "repeat": 1,
+  "flags": [
+    "--max-model-len",
+    "16384",
+    "--block-size",
+    "32",
+    "--num-gpu-blocks-override",
+    "1591",
+    "--scheduling-policy",
+    "continuum",
+    "--additional-config",
+    "{\"continuum\":{\"ttl\":\"table\",\"history\":\"/data/src/hpml-team10/bench/data/tool_history/tracelab_cap60.json\",\"profile\":\"/data/src/hpml-team10/results/matched/calibration/l4/cost.json\",\"batch\":\"now\",\"halflife\":20}}"
+  ],
+  "calibration_sha256": "ff641396e14d226907dc116a7eddf7b344c2117f645d9aebfa1360eed4d45720",
+  "summary_sha256": "acb2aafee21ded3db2d0aed5dff63e7e6ca38279a1cafc113dd30fb696cbc5ae"
+}
