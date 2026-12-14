@@ -4,6 +4,8 @@
 
 The source ID is the full SHA-256 of the historical summary. Its first 16 characters name the rerun directory. The index covers 123 hardware and 1,440 simulated configurations. The inventory also records 96 duplicate references. Rows marked outstanding include work still in progress. Never infer completion from a server log or a provisioned VM.
 
+The active scope covers 112 hardware runs and 884 simulations. The 11 A100 runs and 556 A100 simulations are out of scope. See the [matched comparison](MATCHED.md) for the separate three-repetition design and its overlap with this inventory.
+
 ## Serving and workload provenance
 
 | Component | Reproduction input |
@@ -21,7 +23,7 @@ Each run records its project commit, server arguments, engine and image in `run_
 |---|---|
 | `unidab71a` | 48 standard v5e jobs, four workers |
 | `calf076a` | Two v5e calibration and six held-out jobs. The 32k TPU-Inference settings use 16-token blocks and a 64-sequence limit after a failed 256-sequence smoke test. |
-| `uni009df` | Original L4 group, one worker |
+| `ivaffab`, `uni009df`, `rr200bc`, `rs200bb` | 30 original L4 jobs across four worker archives |
 | `prof0f5a_v5litepod-1` | Newly measured prefill profile. The exact replays retain their historical policy inputs. |
 | `bucket0e7es0`, `bucket0e7es1` | Separate request-bucket probes. The 256 request slots require a different block size, 64 tokens. Keep these outside the calibration fit. |
 
@@ -61,7 +63,25 @@ For an interrupted standard L4 campaign, pass a fresh name and the remaining 16-
 
 The former RTX 5080 workloads have separate suite names. Use `--suite calib exp1` on an L4 built with step logging and `--suite pilot test_continuum test_experiment test_gapmodel` for the other 12 jobs. The calibration and validation configuration uses synchronous scheduling, 32-token blocks, a 2,048-token step budget, 256 sequence slots and FP8 KV. The L4 calibration reads CUDA graph sizes directly from each server log. Run the following commands only after checking all 14 calibration and held-out runs. L4_DIR must contain the downloaded calib and exp1 folders.
 
+To assemble the 14 runs across workers, use a fresh L4_DIR. From the repository root, download only the audited directories selected by the catalog. The raw paths can refer to either team bucket. A failed transfer stops the download.
+
 ```bash
+export L4_DIR
+python - <<'PY'
+import csv, subprocess, os
+from pathlib import Path
+
+with open("results/rerun_status.csv", newline="") as stream:
+    rows = [r for r in csv.DictReader(stream)
+            if r["execution"] == "hardware" and r["device"] == "nvidia-l4"
+            and r["suite"] in {"calib", "exp1"} and r["status"] == "verified"]
+if len(rows) != 14 or len({r["source"] for r in rows}) != 14:
+    raise SystemExit("Expected 14 distinct audited L4 inputs")
+for row in rows:
+    dest = Path(os.environ["L4_DIR"]) / row["suite"] / row["source"][:16]
+    dest.mkdir(parents=True, exist_ok=False)
+    subprocess.run(["gcloud", "storage", "rsync", "--recursive", row["raw"], str(dest)], check=True)
+PY
 python bench/scripts/sim/calibrate_l4.py --root "$L4_DIR" \
   --trace "$TRACES/sessions.jsonl.gz" --model "$MODEL" --out "$L4_FIT"
 WORKERS=4 bash bench/run_sim.sh l4 "$TRACES" "$L4_FIT" results/simulations "$MODEL"
