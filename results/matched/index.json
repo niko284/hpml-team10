@@ -32,6 +32,17 @@
     "summary": "results/matched/runs/mf16a/baseline/r1/replay/summary.json",
     "workload": "fd658370d364b529c2d6b308404cb7e15eaeb083164e7478155da9dd80998fdd"
   },
+  "l4/baseline/2": {
+    "engine": "3f1bb0be1df12b821f086cd89e34bddd1382301a",
+    "image": "vllm/vllm-openai@sha256:d825baf9ce4b1b6bfc5ecc7b79880c7e6748c65a72d697ce3d47607aafa84c6e",
+    "pins": 0,
+    "project": "0d5280fff552c553b8a08b65fa35bbe33899dfc6",
+    "raw": "gs://hpml-team10/results/runs/mfina/baseline/r2",
+    "reused": false,
+    "source": "29d3e09865390c143796513da704a6809d74609ec0469d09a12dcd10451786fb",
+    "summary": "results/matched/runs/mfina/baseline/r2/replay/summary.json",
+    "workload": "fd658370d364b529c2d6b308404cb7e15eaeb083164e7478155da9dd80998fdd"
+  },
   "l4/bnow/1": {
     "engine": "3f1bb0be1df12b821f086cd89e34bddd1382301a",
     "image": "vllm/vllm-openai@sha256:d825baf9ce4b1b6bfc5ecc7b79880c7e6748c65a72d697ce3d47607aafa84c6e",
@@ -63,6 +74,17 @@
     "reused": false,
     "source": "46464718ee34259347ac999a7dea7df137def2a67c8f9066ba2603fdd22d68a2",
     "summary": "results/matched/runs/mf16a/continuum/r1/replay/summary.json",
+    "workload": "fd658370d364b529c2d6b308404cb7e15eaeb083164e7478155da9dd80998fdd"
+  },
+  "l4/continuum/2": {
+    "engine": "3f1bb0be1df12b821f086cd89e34bddd1382301a",
+    "image": "vllm/vllm-openai@sha256:d825baf9ce4b1b6bfc5ecc7b79880c7e6748c65a72d697ce3d47607aafa84c6e",
+    "pins": 123,
+    "project": "0d5280fff552c553b8a08b65fa35bbe33899dfc6",
+    "raw": "gs://hpml-team10/results/runs/mfina/continuum/r2",
+    "reused": false,
+    "source": "d9839f1150ef7688d4d2fc073122ca0e2a63fa6c11dee45841b9b929fd56ea10",
+    "summary": "results/matched/runs/mfina/continuum/r2/replay/summary.json",
     "workload": "fd658370d364b529c2d6b308404cb7e15eaeb083164e7478155da9dd80998fdd"
   },
   "l4/cost/1": {

@@ -24,10 +24,10 @@ v5e,cost_release,1,verified,results/matched/runs/mtfirsta/cost_release/r1/replay
 v5e,cost_release,2,verified,results/matched/runs/mtr23/cost_release/r2/replay/summary.json,gs://hpml-team10/results/runs/mtr23/cost_release/r2
 v5e,cost_release,3,verified,results/matched/runs/mtr3b/cost_release/r3/replay/summary.json,gs://hpml-team10/results/runs/mtr3b/cost_release/r3
 l4,baseline,1,verified,results/matched/runs/mf16a/baseline/r1/replay/summary.json,gs://hpml-team10/results/runs/mf16a/baseline/r1
-l4,baseline,2,outstanding,,
+l4,baseline,2,verified,results/matched/runs/mfina/baseline/r2/replay/summary.json,gs://hpml-team10/results/runs/mfina/baseline/r2
 l4,baseline,3,outstanding,,
 l4,continuum,1,verified,results/matched/runs/mf16a/continuum/r1/replay/summary.json,gs://hpml-team10/results/runs/mf16a/continuum/r1
-l4,continuum,2,outstanding,,
+l4,continuum,2,verified,results/matched/runs/mfina/continuum/r2/replay/summary.json,gs://hpml-team10/results/runs/mfina/continuum/r2
 l4,continuum,3,outstanding,,
 l4,cost,1,reused,results/campaigns/ivaffab/l4/l4_cost_tracelab/d8c0797f69f7fdee/replay/summary.json,gs://hpml-team10/results/runs/ivaffab/l4/l4_cost_tracelab/d8c0797f69f7fdee
 l4,cost,2,verified,results/matched/runs/mfina/cost/r2/replay/summary.json,gs://hpml-team10/results/runs/mfina/cost/r2
