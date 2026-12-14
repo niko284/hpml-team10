@@ -1,0 +1,73 @@
+{
+  "folder": "csptkprobe_nvidia-l4",
+  "checks": [
+    {
+      "accelerator": "nvidia-l4",
+      "engine": "30b1a9482394dc501de5b3703d1e85074e0d9238",
+      "project": "08ff4d6fbb8ba349dc7e7052d36b8d9e9f6ec16f",
+      "image": "vllm/vllm-openai@sha256:d825baf9ce4b1b6bfc5ecc7b79880c7e6748c65a72d697ce3d47607aafa84c6e",
+      "policy": "baseline",
+      "batch_invariant": true,
+      "requests": 6,
+      "pins": 0,
+      "releases": 0,
+      "return_hits": [
+        256,
+        256,
+        256
+      ],
+      "token_sha256": "e7394d6d1981c9e03e885bb90cab3d4595a2a5f7ee5b052d92740f299ee321a3"
+    },
+    {
+      "accelerator": "nvidia-l4",
+      "engine": "30b1a9482394dc501de5b3703d1e85074e0d9238",
+      "project": "08ff4d6fbb8ba349dc7e7052d36b8d9e9f6ec16f",
+      "image": "vllm/vllm-openai@sha256:d825baf9ce4b1b6bfc5ecc7b79880c7e6748c65a72d697ce3d47607aafa84c6e",
+      "policy": "repeat",
+      "batch_invariant": true,
+      "requests": 6,
+      "pins": 0,
+      "releases": 0,
+      "return_hits": [
+        256,
+        256,
+        256
+      ],
+      "token_sha256": "e7394d6d1981c9e03e885bb90cab3d4595a2a5f7ee5b052d92740f299ee321a3"
+    },
+    {
+      "accelerator": "nvidia-l4",
+      "engine": "30b1a9482394dc501de5b3703d1e85074e0d9238",
+      "project": "08ff4d6fbb8ba349dc7e7052d36b8d9e9f6ec16f",
+      "image": "vllm/vllm-openai@sha256:d825baf9ce4b1b6bfc5ecc7b79880c7e6748c65a72d697ce3d47607aafa84c6e",
+      "policy": "always_hold",
+      "batch_invariant": true,
+      "requests": 6,
+      "pins": 3,
+      "releases": 3,
+      "return_hits": [
+        256,
+        256,
+        256
+      ],
+      "token_sha256": "e7394d6d1981c9e03e885bb90cab3d4595a2a5f7ee5b052d92740f299ee321a3"
+    },
+    {
+      "accelerator": "nvidia-l4",
+      "engine": "30b1a9482394dc501de5b3703d1e85074e0d9238",
+      "project": "08ff4d6fbb8ba349dc7e7052d36b8d9e9f6ec16f",
+      "image": "vllm/vllm-openai@sha256:d825baf9ce4b1b6bfc5ecc7b79880c7e6748c65a72d697ce3d47607aafa84c6e",
+      "policy": "cost_release",
+      "batch_invariant": true,
+      "requests": 6,
+      "pins": 3,
+      "releases": 3,
+      "return_hits": [
+        256,
+        256,
+        256
+      ],
+      "token_sha256": "e7394d6d1981c9e03e885bb90cab3d4595a2a5f7ee5b052d92740f299ee321a3"
+    }
+  ]
+}
