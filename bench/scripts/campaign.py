@@ -111,6 +111,13 @@ def run(cmd):
     subprocess.run(cmd, check=True)
 
 
+def smoke_context(flags):
+    """Keep the standard 16K smoke workload within smaller server limits."""
+    if "--max-model-len" in flags:
+        return min(16384, int(flags[flags.index("--max-model-len") + 1]))
+    return 16384
+
+
 def preflight(name, flags, reference=None):
     """Probe on a separate server to keep measured jobs free of learned state."""
     out = RESULTS / name
@@ -125,6 +132,7 @@ def preflight(name, flags, reference=None):
             run(["docker", "exec", "-w", str(BENCH), "vllm", "python3", "scripts/replay.py",
                  "--trace", "/data/traces/qwen3/sessions.jsonl.gz", "--time-scale", "0",
                  "--num-sessions", "2", "--concurrency", "2", "--max-output", "4",
+                 "--max-context", str(smoke_context(flags)),
                  "--out", str(out / "smoke")])
     finally:
         run(["serve", "stop"])

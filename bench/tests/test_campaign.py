@@ -23,6 +23,14 @@ from sim.validate import check_workload, run_identity
 
 
 class CampaignTests(unittest.TestCase):
+    def test_smoke_context_respects_server_limit(self):
+        self.assertEqual(campaign.smoke_context([]), 16384)
+        self.assertEqual(campaign.smoke_context(("--max-model-len", "32768")), 16384)
+        for _, row, cfg in campaign.select("l4", ["test_experiment"], 1)[0]:
+            flags = campaign.geometry(campaign.server_flags(row, cfg))
+            self.assertEqual(campaign.smoke_context(flags), 8192)
+            self.assertEqual(cfg["args"]["max_context"], 8192)
+
     def test_catalog_requires_measured_device_and_full_count(self):
         cfg = dict(device="rtx5080", planned_requests=8, requests=7,
                    sessions=2, trace_sha256="trace")
