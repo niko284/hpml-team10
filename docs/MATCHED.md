@@ -1,5 +1,7 @@
 # Eight-policy hardware study
 
+[Download individual measurements](../results/matched/measurements.csv). Each row represents one audited replay. Times are in seconds and cache hit rate is a fraction. The summary column links the row to its original JSON file. The audit script regenerates this table.
+
 [Live index](../results/matched/index.csv) · [Evidence](../results/matched/index.json) · [Original inventory](../results/rerun_status.csv)
 
 The design has two devices, eight policies and three repetitions of one workload. Every repetition uses the same input sessions and the same gap draws. Report the number of repetitions available for each cell. The three runs address execution variability on those inputs. They do not represent independent workload samples.

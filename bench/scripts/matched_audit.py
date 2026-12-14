@@ -10,6 +10,24 @@ from audit_campaign import audit, archive
 RAW = m.hw.ROOT / "results/raw"
 
 
+def export_measurements(index):
+    """Copy measured fields for each audited run without pooling repetitions."""
+    fields = ("sessions", "requests_ok", "requests_failed", "wall_time", "jct_mean",
+              "jct_p50", "jct_p90", "jct_p99", "service_mean", "ttft_mean", "ttft_p90",
+              "cache_hit_rate", "prefill_tokens_computed", "prefill_amplification")
+    rows = []
+    for key, entry in sorted(index.items()):
+        summary = m.read(m.hw.ROOT / entry["summary"])
+        rows.append([*key.split("/"), entry["reused"], *(summary[k] for k in fields),
+                     entry["pins"], summary["server_counters_delta"]["num_preemptions"],
+                     entry["summary"]])
+    with (m.ROOT / "measurements.csv").open("w", encoding="utf8", newline="") as stream:
+        writer = csv.writer(stream, lineterminator="\n")
+        writer.writerow(["device", "policy", "repeat", "reused", *fields, "pins",
+                         "num_preemptions", "summary"])
+        writer.writerows(rows)
+
+
 def collect(folder, target, policy, rep, original=False):
     if target not in m.TARGETS or policy not in m.POLICIES or rep not in (1, 2, 3):
         raise ValueError("unexpected matched measurement")
@@ -99,6 +117,7 @@ def main():
                     status = ("reused" if a["reused"] else "verified") if a else "outstanding"
                     w.writerow([target, policy, rep, status, a.get("summary", ""), a.get("raw", "")])
     dst.write_text(json.dumps(index, indent=2, sort_keys=True) + "\n", newline="\n")
+    export_measurements(index)
     print(len(index), "of 48 audited")
 
 
