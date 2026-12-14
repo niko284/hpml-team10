@@ -113,6 +113,10 @@ if [[ -n $autorun && ! -f /data/autorun.started ]]; then
   fi
   cat > /data/autorun_runner.sh <<EOF
 #!/usr/bin/env bash
+if ! mkdir /data/autorun.claimed; then
+  echo "Duplicate autorun ignored" >&2
+  exit 1
+fi
 log=/data/results/autorun_${ACCELERATOR}${label:+_$label}.log
 cd /data/src/hpml-team10
 {
@@ -129,6 +133,8 @@ if [[ -n "$delete_cmd" ]]; then
   $delete_cmd
 fi
 EOF
-  systemd-run --unit=team10-autorun --collect --setenv=HOME=/root --setenv=TEAM10_BUCKET="$TEAM10_BUCKET" \
+  # A service restart must never run a second job or delete a live worker.
+  systemd-run --unit=team10-autorun --collect --property=RefuseManualStop=yes \
+    --setenv=HOME=/root --setenv=TEAM10_BUCKET="$TEAM10_BUCKET" \
     --setenv=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin bash /data/autorun_runner.sh
 fi
