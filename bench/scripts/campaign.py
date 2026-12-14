@@ -16,7 +16,8 @@ ROOT = Path(__file__).resolve().parents[2]
 BENCH = ROOT / "bench"
 BUCKET = os.environ.get("TEAM10_BUCKET", "gs://hpml-team10")
 RESULTS = Path("/data/results/runs")
-DEVICES = {"v5e": "v5litepod-1", "l4": "nvidia-l4", "a100": "nvidia-tesla-a100"}
+TPUS = {"v5e": "v5litepod-1", "v6e": "v6e-1"}
+DEVICES = {**TPUS, "l4": "nvidia-l4", "a100": "nvidia-tesla-a100"}
 
 
 def select(target, suite, shards):
@@ -150,7 +151,7 @@ def upload(name):
 
 @contextlib.contextmanager
 def utilization(out, target):
-    if target == "v5e":
+    if target in TPUS:
         yield
         return
     with (out / "gpu.csv").open("x") as stream:

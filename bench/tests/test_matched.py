@@ -11,6 +11,17 @@ from matched_fit import capture_sizes, validate_table
 
 
 class MatchedTest(unittest.TestCase):
+    def test_v6e_extension_is_separate(self):
+        done = {m.key(d, p, 1): True for d in m.ORIGINAL_TARGETS for p in m.POLICIES}
+        self.assertEqual(len(list(m.plan("l4", [2], m.POLICIES, done))), 8)
+        with self.assertRaisesRegex(ValueError, "round 1"):
+            list(m.plan("v6e", [2], m.POLICIES, done))
+        self.assertEqual(m.config("v6e", "baseline_c16")["device"], "v6e-1")
+        self.assertEqual(m.settings("v6e", "cost")["profile"], "/data/profiles/v6e-1.json")
+        with patch.object(m.hw.subprocess, "Popen") as monitor:
+            with m.hw.utilization(None, "v6e"):
+                monitor.assert_not_called()
+
     def test_clean_vm_claim(self):
         with TemporaryDirectory() as tmp, patch.object(m.hw, "ROOT", Path("/data/src/hpml-team10")), \
                 patch.object(m.hw, "RESULTS", Path(tmp) / "results/runs"), \

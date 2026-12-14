@@ -68,7 +68,7 @@ def fit(target, folder):
         runs.append(path)
     if len({(p["image"], p["project"]) for p in proofs}) != 1 or len(shapes) > 1:
         raise ValueError("inconsistent calibration inputs")
-    pad = ["--padding", "tpu"] if target == "v5e" else ["--capture-sizes", *map(str, shapes.pop())]
+    pad = ["--padding", "tpu"] if target in m.hw.TPUS else ["--capture-sizes", *map(str, shapes.pop())]
     sim = m.hw.BENCH / "scripts/sim"
     timing, table = out / "timing.json", out / "cost.json"
     out.mkdir(exist_ok=False, parents=True)

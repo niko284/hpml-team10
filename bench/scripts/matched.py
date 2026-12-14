@@ -10,7 +10,8 @@ import campaign as hw
 
 BASE = ["--max-model-len", "16384", "--block-size", "32", "--num-gpu-blocks-override", "1591"]
 CAL = {1: (6, 232), 32: (16, 248)}
-TARGETS = ("v5e", "l4")
+ORIGINAL_TARGETS = ("v5e", "l4")
+TARGETS = (*ORIGINAL_TARGETS, "v6e")
 POLICIES = ("baseline", "continuum", "cost", "always_hold", "bnow", "ema", "dist", "cost_release")
 ROOT = hw.ROOT / "results" / "matched"
 ENGINE = "3f1bb0be1df12b821f086cd89e34bddd1382301a"
@@ -170,8 +171,9 @@ def plan(target, rounds, policies, verified):
         raise ValueError("choose distinct repetitions in 1..3")
     if len(set(policies)) != len(policies) or set(policies) - set(POLICIES):
         raise ValueError("invalid policy selection")
-    if max(rounds) > 1 and any(key(device, p, 1) not in verified for device in TARGETS for p in POLICIES):
-        raise ValueError("audit round 1 on both devices first")
+    cohort = ORIGINAL_TARGETS if target in ORIGINAL_TARGETS else (target,)
+    if max(rounds) > 1 and any(key(device, p, 1) not in verified for device in cohort for p in POLICIES):
+        raise ValueError(f"audit round 1 on {cohort} first")
     for repeat in rounds:
         order = list(POLICIES)
         if repeat == 2:
@@ -185,6 +187,11 @@ def plan(target, rounds, policies, verified):
 
 def measurement(target, policy, repeat):
     details = dict(policy=policy, repeat=repeat, flags=flags_for(target, policy))
+    if target == "v6e" and policy == "cost":
+        profile = ROOT / "calibration" / target / "prefill_profile.json"
+        details["profile_sha256"] = sha(profile)
+        if hw.ROOT == Path("/data/src/hpml-team10") and sha(Path(settings(target, policy)["profile"])) != details["profile_sha256"]:
+            raise ValueError("worker prefill profile differs from archived v6e calibration")
     if policy in ("bnow", "ema", "dist", "cost_release"):
         details["calibration_sha256"] = read(ROOT / "calibration" / target / "verified.json")["sha256"]
     return job(target, TAGS.get(policy, policy + "_c16"), **details)
