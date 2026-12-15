@@ -4,9 +4,9 @@
 
 [Live index](../results/matched/index.csv) · [Evidence](../results/matched/index.json) · [Original inventory](../results/rerun_status.csv)
 
-The design has two devices, eight policies and three repetitions of one workload. Every repetition uses the same input sessions and the same gap draws. Report the number of repetitions available for each cell. The three runs address execution variability on those inputs. They do not represent independent workload samples.
+The design has three devices, eight policies and three repetitions of one workload. Every repetition uses the same input sessions and the same gap draws. Report the number of repetitions available for each cell. The three runs address execution variability on those inputs. They do not represent independent workload samples.
 
-The 48 slots include matching runs from the original inventory. Count each physical run once. The original v5e noise groups supply baseline, fixed TTL and cost TTL for all three repetitions. The first L4 cost TTL slot uses the batch-invariant TraceLab replay d8c0797f69f7fdee. Earlier L4 controls using default kernels stay in the original inventory. All new L4 jobs require batch-invariant mode. Index entries contain the source ID, project commit, engine, image, raw path and summary path. This study runs the standard serving build. The two baseline-only calibration inputs per device use the step-log build with synchronous scheduling to isolate forward times.
+The 72 slots include matching runs from the original inventory. Count each physical run once. The original v5e noise groups supply baseline, fixed TTL and Continuum TTL for all three repetitions. The first L4 Continuum TTL slot uses the batch-invariant TraceLab replay d8c0797f69f7fdee. Earlier L4 controls using default kernels stay in the original inventory. All new L4 jobs require batch-invariant mode. Index entries contain the source ID, project commit, engine, image, raw path and summary path. This study runs the standard serving build. The two baseline-only calibration inputs per device use the step-log build with synchronous scheduling to isolate forward times.
 
 ## Workload
 
@@ -21,11 +21,13 @@ Run Qwen3-4B with a maximum length of 16,384 tokens and 1,591 blocks of 32 token
 - B-now, EMA and distribution use the same table of estimated reload cost against length and concurrent decodes. The estimators use current running count, rounded decayed mean, and expected cost under a decayed histogram. The half-life is 20 observations.
 - Cost-aware release uses kappa 2 from the historical hardware setting. It estimates device prefill throughput as 4,096 divided by the fitted zero-decoder reload cost at that length. This is distinct from the original before-preemption ablation.
 
-Use the same warm TraceLab history for each Continuum variant. Check each new VM against two independent baselines and match the six greedy token sequences under each policy before timing that policy. Reused controls use their original device validation records. For the new measurements, keep rounds two and three locked until both devices have verified round-one results for all eight policies. Rotate the policy order across rounds. Controls were acquired on earlier workers, so the design is not fully randomized across worker lifetimes.
+Use the same warm TraceLab history for each Continuum variant. Check each new VM against two independent baselines and match the six greedy token sequences under each policy before timing that policy. Reused controls use their original device validation records. L4 and v5e shared a first-round gate. Both devices had to complete all eight policies before rounds two and three. The v6e extension used a separate gate. Rotate the policy order across rounds. Controls were acquired on earlier workers, so the design is not fully randomized across worker lifetimes.
 
 ## Run and audit
 
-### Extending the comparison to v6e
+### TPU v6e measurements
+
+All 24 timed replays used v6e-1. The first round used `sixctrlnl`, `sixb` and `sixc`. Workers `sixd` and `sixe` split the policies for rounds two and three. The [measurements](../results/matched/measurements.csv) cover 12,864 completed v6e requests. These runs used the [v6e calibration](../results/matched/calibration/v6e) for policy costs. They did not validate a v6e simulator.
 
 Use `v6e` as the matched target and `v6e-1` as the cloud accelerator. The v6e extension has its own first-round gate. It requires eight verified policies before either later repetition. Each measurement uses the original 16K workload and the same 50,912-token cache limit. A dry run lists the outstanding slots.
 
@@ -37,7 +39,7 @@ Run `PROFILE_RUN="$fresh" bash bench/profile.sh` on the standard build and the t
 
 ### Shared procedure
 
-Use the pinned build and deployment instructions in [RERUN_PLAN.md](RERUN_PLAN.md). Set the device to v5e or l4. On L4 also set VLLM_BATCH_INVARIANT=1. Each execution uses a fresh prefix. Perform the device probes on the chosen build. For calibration, provision with STEP_LOG_BUILD=1 and run the following on the VM.
+Use the pinned build and deployment instructions in [RERUN_PLAN.md](RERUN_PLAN.md). Set the device to v5e, v6e or l4. On L4 also set VLLM_BATCH_INVARIANT=1. Each execution uses a fresh prefix. Perform the device probes on the chosen build. For calibration, provision with STEP_LOG_BUILD=1 and run the following on the VM.
 
 ```bash
 source /etc/team10.env

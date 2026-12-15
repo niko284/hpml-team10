@@ -8,7 +8,7 @@ The active scope covers 123 hardware runs and 884 simulations. The 556 A100 simu
 
 ## A100 hardware
 
-Zoe contributed 11 archived runs from `zoe-a100` at `64ff146`. These used a Colab A100-SXM4-40GB with a Python virtual environment and batch-invariant mode disabled. The two calibration and four validation replays used the step-log build. The five full-memory Codex replays used the standard build. The eight-policy matched comparison remains limited to L4 and TPU v5e.
+Zoe contributed 11 archived runs from `zoe-a100` at `64ff146`. These used a Colab A100-SXM4-40GB with a Python virtual environment and batch-invariant mode disabled. The two calibration and four validation replays used the step-log build. The five full-memory Codex replays used the standard build. The eight-policy matched comparison uses L4, TPU v5e and TPU v6e.
 
 | Archive | Contents |
 |---|---|
