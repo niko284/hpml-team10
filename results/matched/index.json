@@ -559,5 +559,27 @@
     "source": "059c9e0d92eb233bf7a0b03c2148c282eeba8072c623c3fd8a03a842b977c04b",
     "summary": "results/matched/runs/sixctrlnl/continuum/r1/replay/summary.json",
     "workload": "fd658370d364b529c2d6b308404cb7e15eaeb083164e7478155da9dd80998fdd"
+  },
+  "v6e/cost_release/1": {
+    "engine": "3f1bb0be1df12b821f086cd89e34bddd1382301a",
+    "image": "vllm/vllm-tpu@sha256:86b343daa7245585b18b93aeeb8d1945d796aa0a0136cd546c92fbb569f27ac1",
+    "pins": 488,
+    "project": "d857c339e025d5c8118d19229830106669f5a125",
+    "raw": "gs://hpml-team10/results/runs/sixb/cost_release/r1",
+    "reused": false,
+    "source": "fe82a3e4d24692003bde131566cba856c80bebdd7e826c0674e2500bd80238a3",
+    "summary": "results/matched/runs/sixb/cost_release/r1/replay/summary.json",
+    "workload": "fd658370d364b529c2d6b308404cb7e15eaeb083164e7478155da9dd80998fdd"
+  },
+  "v6e/dist/1": {
+    "engine": "3f1bb0be1df12b821f086cd89e34bddd1382301a",
+    "image": "vllm/vllm-tpu@sha256:86b343daa7245585b18b93aeeb8d1945d796aa0a0136cd546c92fbb569f27ac1",
+    "pins": 488,
+    "project": "d857c339e025d5c8118d19229830106669f5a125",
+    "raw": "gs://hpml-team10/results/runs/sixb/dist/r1",
+    "reused": false,
+    "source": "7fa7dc9e3eafe16d5da5fe69e04806a132e582074414f7a13db529a9c7a7741b",
+    "summary": "results/matched/runs/sixb/dist/r1/replay/summary.json",
+    "workload": "fd658370d364b529c2d6b308404cb7e15eaeb083164e7478155da9dd80998fdd"
   }
 }

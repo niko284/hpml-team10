@@ -65,9 +65,9 @@ v6e,bnow,3,outstanding,,
 v6e,ema,1,outstanding,,
 v6e,ema,2,outstanding,,
 v6e,ema,3,outstanding,,
-v6e,dist,1,outstanding,,
+v6e,dist,1,verified,results/matched/runs/sixb/dist/r1/replay/summary.json,gs://hpml-team10/results/runs/sixb/dist/r1
 v6e,dist,2,outstanding,,
 v6e,dist,3,outstanding,,
-v6e,cost_release,1,outstanding,,
+v6e,cost_release,1,verified,results/matched/runs/sixb/cost_release/r1/replay/summary.json,gs://hpml-team10/results/runs/sixb/cost_release/r1
 v6e,cost_release,2,outstanding,,
 v6e,cost_release,3,outstanding,,
