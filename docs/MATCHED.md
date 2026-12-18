@@ -1,10 +1,12 @@
 # Eight-policy hardware study
 
+The [four-device dashboard](../results/dashboard/) combines the original 72 cloud replays documented below with [24 A100 replays](../results/matched/a100/README.md). Run the [quickstart](../README.md#66-quickstart-headline-result) for the complete 96-run check. The later [16K validation](../results/dashboard/validation16.csv) compares the fitted simulator with these measurements.
+
 [Download individual measurements](../results/matched/measurements.csv). Each row represents one audited replay. Times are in seconds and cache hit rate is a fraction. The summary column links the row to its original JSON file. The audit script regenerates this table.
 
 [Live index](../results/matched/index.csv) · [Evidence](../results/matched/index.json) · [Original inventory](../results/rerun_status.csv)
 
-The design has three devices, eight policies and three repetitions of one workload. Every repetition uses the same input sessions and the same gap draws. Report the number of repetitions available for each cell. The three runs address execution variability on those inputs. They do not represent independent workload samples.
+The original cloud design has three devices, eight policies and three repetitions of one workload. Every repetition uses the same input sessions and the same gap draws. Report the number of repetitions available for each cell. The three runs address execution variability on those inputs. They do not represent independent workload samples.
 
 The 72 slots include matching runs from the original inventory. Count each physical run once. The original v5e noise groups supply baseline, fixed TTL and Continuum TTL for all three repetitions. The first L4 Continuum TTL slot uses the batch-invariant TraceLab replay d8c0797f69f7fdee. Earlier L4 controls using default kernels stay in the original inventory. All new L4 jobs require batch-invariant mode. Index entries contain the source ID, project commit, engine, image, raw path and summary path. This study runs the standard serving build. The two baseline-only calibration inputs per device use the step-log build with synchronous scheduling to isolate forward times.
 

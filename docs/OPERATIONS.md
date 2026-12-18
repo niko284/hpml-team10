@@ -1,0 +1,88 @@
+# Serving and VM operations
+
+These are the original cloud setup notes. Use the [project quickstart](../README.md#66-quickstart-headline-result) to inspect measurements locally. The commands below provision billable resources and refer to the team project. A100 measurements in the matched study ran on [Colab](../colab/README.md).
+
+## Machines
+
+`infra/up.sh <profile> [max-run-duration, default 4h]`. The VM deletes itself when the duration ends.
+
+| Profile | Device | Machine | Image |
+|---|---|---|---|
+| `v5e` | TPU v5e-1 (16 GB) | flex-start queued resource, us-west4-a | `vllm/vllm-tpu:v0.33.0` |
+| `v6e` | TPU v6e-1 (32 GB) | flex-start queued resource, us-east5-a | `vllm/vllm-tpu:v0.33.0` |
+| `l4` | NVIDIA L4 (24 GB) | `g2-standard-8`, us-west4-a | `vllm/vllm-openai:v0.33.0` + fork |
+| `a100` | NVIDIA A100 (40 GB) | `a2-highgpu-1g`, us-west4-b | `vllm/vllm-openai:v0.33.0` + fork |
+
+VMs have internal IPs only, so each region needs Cloud NAT (and, for TPUs, Private Google Access on
+the `default` subnet). `up.sh l4` tries 13 L4 zones and skips regions without NAT. To add a region:
+
+```bash
+R=us-central1   # example
+gcloud compute routers create team10-router-$R --network=default --region=$R --project hpml-project-514602
+gcloud compute routers nats create team10-nat --router=team10-router-$R --region=$R \
+  --auto-allocate-nat-external-ips --nat-all-subnet-ip-ranges --project hpml-project-514602
+```
+
+How the fork gets onto each platform:
+- **TPU:** vLLM in the image is pure Python, installed editable at `/workspace/vllm`. `serve --dev`
+  mounts the fork over it.
+- **GPU:** vLLM ships compiled CUDA kernels next to its Python code, so the fork is installed into a
+  local image `team10/vllm-gpu`, editable, with `7b77ed5`'s prebuilt kernels
+  (`VLLM_USE_PRECOMPILED=1`). `v0.33.0` and `7b77ed5` pin the same torch and CUDA libraries.
+  `serve --dev` runs that image.
+
+## How code reaches a VM
+
+`up.sh` uploads archives of this repository's HEAD and the reproducibly patched vLLM revision to
+`gs://hpml-team10/src/<name>/<sha>.tar.gz`. The VM installs both under `/data/src` on boot.
+The startup scripts are sent separately as VM metadata. Use a clean checkout for reproduction.
+The build reads upstream Git objects from `../vllm` unless `VLLM_SRC` is set.
+
+```bash
+git clone --filter=blob:none --no-checkout https://github.com/vllm-project/vllm.git ../vllm
+source infra/common.sh
+unified_revision
+```
+
+## Workflow
+
+```bash
+infra/up.sh v6e                      # or l4 / a100 / v5e
+infra/ssh.sh <you>-v6e               # setup is done when /data/ready exists
+
+# on the VM
+cd /data/src/hpml-team10
+bench/prepare_traces.sh              # once per bucket: builds /data/traces/qwen3/sessions.jsonl.gz
+serve --dev --run smoke Qwen3-4B --max-model-len 16384 --scheduling-policy continuum
+sudo docker exec vllm python3 /data/src/hpml-team10/bench/scripts/smoke_test.py   # another shell
+serve stop                           # graceful: writes Continuum's scheduler_timestamps
+bench/sweep.sh pilot "2 4 6" --num-sessions 16 --max-context 16384
+bench/profile.sh                     # recompute-cost curve (Prefill-Reload) on an idle server
+save                                 # uploads /data/results, /data/traces, the TPU compile cache
+
+# locally
+infra/down.sh
+```
+
+Each server run gets `/data/results/runs/<name>/` (uploaded by `save` to `gs://hpml-team10/results`):
+
+| File | Contents |
+|---|---|
+| `run_info.json` | device, accelerator / GPU, image and digest, fork / base / repo commits, serve args |
+| `cache_config_info.txt` | the cache config the server chose (block size, number of KV blocks, ...) |
+| `server.log` | full server log (written by `serve stop`) |
+| `scheduler_timestamps` | per-agent arrival / pin / unpin / eviction timeline (on graceful stop) |
+| `replay/summary.json` | replay metrics plus manifest (trace sha256, gap model, block size, repo commit) |
+| `replay/{requests,sessions}.jsonl` | per-request / per-session raw data |
+
+## Keeping GPU and TPU comparable
+
+Both run the same scheduler code (`vllm/v1/core/sched/scheduler.py` from the fork); only memory size
+and step timing should differ. Things that can still differ and should be pinned or recorded:
+- **Block size.** TPU picks its attention kernel's page size unless `--block-size` is given; GPU uses
+  16. Prefix-cache hits are counted in whole blocks. `replay.py` reads the server's block size for its
+  oracle; `cache_config_info.txt` records it.
+- **Batching settings.** Pass the same `--max-num-seqs`, `--max-num-batched-tokens` and async
+  scheduling setting on both.
+- **tpu-inference "continue decode"** (`--additional-config '{"enable_continue_decode": true}'`)
+  patches the scheduler to reserve extra KV blocks on TPU only. Leave it off.

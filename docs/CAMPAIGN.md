@@ -1,5 +1,7 @@
 # Unified campaign
 
+This page describes the original rerun inventory. The [current dashboard](../results/dashboard/) also includes the later [A100 hardware extension](../results/matched/a100/README.md), [Codex study](../results/a100_codex/README.md) and [scaling simulations](SCALING32.md). The scope counts below refer to the earlier inventory.
+
 [Results index](../results/rerun_status.csv) · [Original arguments](../configs/original_runs.json) · [Inventory](rerun_inventory.csv) · [Validation fixtures](../results/validation)
 
 The source ID is the full SHA-256 of the historical summary. Its first 16 characters name the rerun directory. The index covers 123 hardware and 1,440 simulated configurations. The inventory also records 96 duplicate references. Rows marked outstanding include work still in progress. Never infer completion from a server log or a provisioned VM.
