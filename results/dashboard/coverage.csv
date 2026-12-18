@@ -1,0 +1,101 @@
+repo,group,suite,kind,records,reported_failures,distinct_hashes
+hpml-team10,other archive,runs,hardware,87,2,87
+hpml-team10,paired_validation,paired_validation,simulation,18,0,18
+hpml-team10,microbenchmark,campaigns,probe,2,0,2
+hpml-team10,hardware,tpu_calib,hardware,2,0,2
+hpml-team10,hardware,tpu_val,hardware,6,0,6
+hpml-team10,hardware,calib,hardware,2,0,2
+hpml-team10,hardware,exp1,hardware,12,0,12
+hpml-team10,hardware,l4_cost_trace,hardware,6,0,6
+hpml-team10,hardware,l4_cost_tracelab,hardware,6,0,6
+hpml-team10,hardware,l4_pilot,hardware,6,0,6
+hpml-team10,hardware,l4_pilot_load,hardware,6,0,6
+hpml-team10,hardware,test_continuum,hardware,2,0,2
+hpml-team10,hardware,test_experiment,hardware,3,0,3
+hpml-team10,hardware,test_gapmodel,hardware,1,0,1
+hpml-team10,hardware,pilot,hardware,12,0,12
+hpml-team10,hardware,l4_final_r2_B,hardware,3,0,3
+hpml-team10,hardware,l4_final_r1_B,hardware,3,0,3
+hpml-team10,hardware,pilot_load,hardware,6,0,6
+hpml-team10,hardware,v5e_cost_trace,hardware,6,0,6
+hpml-team10,hardware,v5e_cost_tracelab,hardware,6,0,6
+hpml-team10,hardware,v5e_final_r1_B,hardware,5,0,5
+hpml-team10,hardware,v5e_final_r2_B,hardware,5,0,5
+hpml-team10,hardware,v5e_final_r3_B,hardware,5,0,5
+hpml-team10,hardware,v5e_noise_r1,hardware,3,0,3
+hpml-team10,hardware,v5e_noise_r2,hardware,3,0,3
+hpml-team10,hardware,v5e_noise_r3,hardware,3,0,3
+hpml-team10,hardware,a100_calib,hardware,2,0,2
+hpml-team10,hardware,a100_val,hardware,4,0,4
+hpml-team10,hardware,a100_codex_rec,hardware,5,0,5
+hpml-team10,calibration_16k,fit16k,hardware,6,0,6
+hpml-team10,hardware,matched,hardware,62,0,62
+hpml-team10,simulations,sim_full_sweep2,simulation,96,0,96
+hpml-team10,simulations,sim_pressure,simulation,168,0,168
+hpml-team10,simulations,sim_sweep1,simulation,144,0,144
+hpml-team10,simulations,sim_ttl0,simulation,96,0,96
+hpml-team10,simulations,sim_gapcap,simulation,192,0,192
+hpml-team10,simulations,sim_full,simulation,48,0,48
+hpml-team10,simulations,sim_sweep1_heldout,simulation,56,0,56
+hpml-team10,simulations,sim_exp1,simulation,12,0,12
+hpml-team10,simulations,sim_newwl,simulation,36,0,36
+hpml-team10,simulations,sim_bigkv,simulation,30,0,30
+hpml-team10,simulations,sim_tpu_val,simulation,6,0,6
+hpml-team10,local raw,v5e_noise_r3,hardware,3,0,3
+hpml-team10,local raw,v5e_noise_r2,hardware,3,0,3
+hpml-team10,local raw,v5e_noise_r1,hardware,3,0,3
+hpml-team10,local raw,v5e_final_r3_B,hardware,5,0,5
+hpml-team10,local raw,v5e_final_r2_B,hardware,5,0,5
+hpml-team10,local raw,v5e_final_r1_B,hardware,5,0,5
+hpml-team10,local raw,v5e_cost_tracelab,hardware,6,0,6
+hpml-team10,local raw,v5e_cost_trace,hardware,6,0,6
+hpml-team10,local raw,pilot_load,hardware,6,0,6
+hpml-team10,local raw,pilot,hardware,12,0,12
+hpml-team10,local raw,raw,hardware,45,2,45
+hpml-team10,local raw,l4_pilot_load,hardware,6,0,6
+hpml-team10,local raw,l4_final_r2_B,hardware,3,0,3
+hpml-team10,local raw,l4_final_r1_B,hardware,3,0,3
+hpml-team10,local raw,l4_cost_tracelab,hardware,6,0,6
+hpml-team10,local raw,fit16k,hardware,6,0,6
+hpml-team10,local raw,matched,hardware,62,0,62
+hpml-team10,local raw,test_gapmodel,hardware,1,0,1
+hpml-team10,local raw,test_experiment,hardware,3,0,3
+hpml-team10,local raw,test_continuum,hardware,2,0,2
+hpml-team10,local raw,exp1,hardware,24,0,12
+hpml-team10,local raw,calib,hardware,4,0,2
+hpml-team10,local raw,l4_pilot,hardware,6,0,6
+hpml-team10,local raw,l4_cost_trace,hardware,6,0,6
+hpml-team10,local raw,raw,simulation,9,0,9
+hpml-team10,local raw,tpu_val,hardware,6,0,6
+hpml-team10,local raw,tpu_calib,hardware,2,0,2
+hpml-team10,microbenchmark,raw,probe,2,0,2
+continuum_gpu,teammate,a100_calib,hardware,2,1,2
+continuum_gpu,teammate,a100_codex_rec,hardware,5,0,5
+continuum_gpu,teammate,a100_val,hardware,4,1,4
+continuum_gpu,teammate,calib,hardware,2,0,2
+continuum_gpu,teammate,exp1,hardware,12,1,12
+continuum_gpu,teammate,pilot,hardware,6,0,6
+continuum_gpu,teammate,sim_a100_val,simulation,4,0,4
+continuum_gpu,teammate,sim_a100full,simulation,444,0,444
+continuum_gpu,teammate,sim_bigkv,simulation,30,0,30
+continuum_gpu,teammate,sim_exp1,simulation,12,0,12
+continuum_gpu,teammate,sim_full,simulation,48,0,48
+continuum_gpu,teammate,sim_full_sweep2,simulation,96,0,96
+continuum_gpu,teammate,sim_gapcap,simulation,192,0,192
+continuum_gpu,teammate,sim_newwl,simulation,36,0,36
+continuum_gpu,teammate,sim_pressure,simulation,624,0,624
+continuum_gpu,teammate,sim_release_cost,simulation,272,0,272
+continuum_gpu,teammate,sim_sweep1,simulation,144,0,144
+continuum_gpu,teammate,sim_sweep1_heldout,simulation,56,0,56
+continuum_gpu,teammate,sim_table,simulation,184,0,184
+continuum_gpu,teammate,sim_tpu_val,simulation,6,0,6
+continuum_gpu,teammate,sim_ttl0,simulation,96,0,96
+continuum_gpu,harness,test_continuum,hardware,2,0,2
+continuum_gpu,harness,test_experiment,hardware,3,0,3
+continuum_gpu,harness,test_gapmodel,hardware,1,0,1
+continuum_gpu,teammate,tpu_calib,hardware,2,0,2
+continuum_gpu,teammate,tpu_val,hardware,6,1,6
+continuum_gpu,teammate,a100_gaia_full,hardware,4,2,4
+colab,hardware,matched,hardware,24,0,24
+colab,calibration_16k,fit16k,hardware,2,0,2
+colab,hardware,a100_codex_colab,hardware,3,0,3

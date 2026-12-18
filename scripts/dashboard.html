@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KV cache retention · HPML Team 10</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#122f43;--muted:#4d6472;--line:#d6e0e4;--teal:#00756d;--rust:#ae4218;--blue:#155484;--paper:white}
+body{margin:0;background:#f5f7f8;color:var(--ink);font:16px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main,header,footer{max-width:1130px;margin:auto;padding:0 32px}
+nav, .links, .controls, .row, .metrics{display:flex;align-items:center;flex-wrap:wrap;gap:12px 24px}
+nav{justify-content:space-between;padding:24px 0;border-bottom:1px solid var(--line)}
+.brand,.label{font-weight:730;text-transform:uppercase;font-size:.75rem;letter-spacing:.11em}
+.brand{display:flex;align-items:center;gap:10px}
+.brand:before{content:"";height:18px;width:28px;background:linear-gradient(90deg,#135582 28%,transparent 28% 36%,#00756d 36% 64%, transparent 64% 72%,#bd5426 72%)}
+h1,h2,h3{line-height:1.15;letter-spacing:-.035em}
+h1{font-size:clamp(2rem,4.7vw,3.35rem);margin:36px 0 12px}
+h2{font-size:1.8rem;margin:42px 0 16px} h3{font-size:1.3rem;margin:6px 0 12px}
+p{max-width:86ch;margin:8px 0 16px;color:var(--muted)}
+a{color:#125783;text-underline-offset:.23em}
+a:hover{text-decoration-thickness:2px}
+.links{font-size:.9rem;font-weight:550}
+.metrics{gap:26px 56px;margin:24px 0 32px}
+.metrics b{display:block;font-size:1.7rem;letter-spacing:-.025em;color:var(--ink);line-height:1.25}
+.metrics div{color:var(--muted);font-size:.86rem}
+button,select{font:inherit;cursor:pointer;color:var(--ink);background:white}
+button{border:0;border-bottom:3px solid transparent;background:transparent;padding:10px 0;font-weight:650}
+button[aria-pressed=true]{color:var(--teal);border-color:var(--teal)}
+button:hover{color:var(--teal)}
+section,article{background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:24px;margin-bottom:18px}
+label{font-size:.83rem;font-weight:610;color:var(--muted)}
+select{display:block;font-size:.92rem;margin-top:4px;border:1px solid #afbec6;border-radius:5px;padding:7px 25px 7px 10px}
+.controls{padding-bottom:18px;border-bottom:1px solid var(--line);margin-bottom:20px;gap:12px}
+.chart{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:10px 14px;font-size:.92rem;margin:23px 0}
+.track{background:#f1f4f6;height:18px;border-radius:2px}
+.bar{height:100%;border-radius:2px}
+.ref{font-weight:700;color:var(--blue)}
+.value{text-align:right;font-weight:620}
+.note,figcaption,footer{font-size:.87rem;color:var(--muted)}
+details{margin:18px 0 12px;border-top:1px solid var(--line);padding-top:14px}
+summary{cursor:pointer;font-weight:630}
+.scroll{overflow-x:auto}
+table{font-size:.86rem;width:100%;border-collapse:collapse;white-space:nowrap}
+th,td{padding:10px 8px;text-align:right;border-bottom:1px solid #e6ecef}
+th:first-child,td:first-child{text-align:left;padding-left:0} th{color:var(--muted);font-weight:580}
+.up{color:var(--teal)} .down{color:var(--rust)}
+img{display:block;width:100%;max-width:930px;margin:16px auto}
+.label{color:var(--teal)}
+footer{margin:28px auto 46px}
+[hidden]{display:none!important}
+@media(max-width:680px){main,header,footer{padding:0 14px}section,article{padding:16px}.metrics{gap:14px 24px}.metrics b{font-size:1.3rem}.metrics div{font-size:.78rem}.chart{font-size:.77rem;gap:11px 7px}.track{height:14px} .links{gap:10px 16px}h1{margin-top:22px}select{padding-right:7px}h2{font-size:1.5rem}}
+@media print{section,article{break-inside:avoid}body{background:white}.controls,button{display:none}}
+</style>
+<body>
+<header>
+<nav><div class="brand">Columbia · HPML · Team 10</div>
+<div class="links"><a href="https://github.com/niko284/hpml-team10">Repository</a>
+<a href="https://github.com/niko284/hpml-team10/blob/main/deliverables/Team10_HPML_Final_Report.pdf">Paper</a>
+<a href="#studies">Studies</a><a href="#archive">Data</a></div></nav>
+<h1>KV cache retention for LLM agents</h1>
+<p>When an agent calls a tool, keeping its cache can save time on return. It also leaves less memory for other requests. We measured how that trade-off affects the time to finish an entire job, including tool calls.</p>
+<div class="metrics"><div><b>96</b>hardware replays</div><div><b>51,456</b>completed requests</div><div><b>0</b>failed requests</div><div><b>3,960</b>scaling simulations</div></div>
+</header>
+<main>
+<div class="row"><button id="hw" aria-pressed="true">Hardware</button><button id="sim" aria-pressed="false">Scaling simulator</button></div>
+<section>
+<noscript><p>Open the <a href="https://github.com/niko284/hpml-team10/tree/main/results/dashboard">static tables</a> or scroll down for the figures.</p></noscript>
+<div class="controls">
+<label>Device<select id="device"></select></label>
+<label class="sim" hidden>Trace set<select id="series"><option value="core">Core</option><option value="extended">Extended</option></select></label>
+<label class="sim" hidden>Workload<select id="work"><option value="swebench">SWE-bench</option><option value="gaia">GAIA</option><option value="codex">Codex</option></select></label>
+<label class="sim" hidden>Agents<select id="agents"></select></label>
+<label class="sim" hidden>KV tokens<select id="kv"></select></label>
+<label>Compare against<select id="ref"><option value="baseline">LRU</option><option value="cost">Continuum TTL</option></select></label>
+<label>Chart metric<select id="metric"></select></label>
+</div>
+<div aria-live="polite">
+<h3 id="title"></h3>
+<p class="note" id="intro"></p>
+<div class="chart" id="chart"></div>
+<p id="delta"></p>
+</div>
+<details open><summary>Policy measurements</summary><div class="scroll"><table id="table"></table></div>
+<p class="note" id="guide"></p></details>
+<div class="links"><a id="csv" href="hardware_means.csv" download>Download policy means</a>
+<a href="https://github.com/niko284/hpml-team10/tree/main/results/studies">Run records</a>
+<a href="https://github.com/niko284/hpml-team10/tree/main/results/dashboard">All tables</a></div>
+</section>
+<h2 id="studies">What changes the result?</h2>
+<article><div class="label">01 &nbsp; Hardware · 16 agents</div><h3>Most of the gain came from Continuum</h3>
+<p>Continuum TTL reduced mean job completion time (JCT) by 4.7–21.8% relative to LRU. The three batch-aware timers were within 2% of Continuum. The left panel includes the change in job scheduling. The right holds scheduling fixed.</p>
+<a href="figures/hardware-gains.pdf"><img src="figures/hardware-gains.png" alt="Mean JCT gains over LRU and over Continuum on each device"></a>
+<p><strong>Separate v5e control.</strong> Releasing pins before preempting requests cut preemptions from 61 to 27 across three runs. Mean JCT rose from 147.74 to 148.79 s while the average replay p90 fell from 277.25 to 268.36 s. Lazy Release uses a different decision rule.</p>
+</article>
+<article><div class="label">02 &nbsp; Validation · 32 device and policy pairs</div><h3>How closely did the simulator match hardware?</h3>
+<p>We fit step times on separate traces and compared each prediction with three hardware runs. Mean absolute percentage error was 3.92%. The simulator got the direction of small batch-aware changes right in only four of twelve comparisons.</p>
+<a href="figures/matched-validation.pdf"><img src="figures/matched-validation.png" alt="Hardware observations and simulated predictions for running count and policy gains"></a>
+<div class="links"><a href="validation16.csv">Validation pairs</a><a href="figures/validation-pins.pdf">32K validation and pin control</a></div></article>
+<article><div class="label">03 &nbsp; Simulation · A100 and TPU v6e</div>
+<h3>More agents can mean a longer queue</h3>
+<p>At 50,912 tokens, moving from 16 to 48 agents raised the mean running count at return from 2.27 to 2.42. With 152,736 tokens and 48 agents, it reached 9.31. Each cell averages three trials for each combination of device and workload.</p>
+<a href="figures/scaling-grid.pdf"><img src="figures/scaling-grid.png" alt="Running count and policy gains for three agent limits and three cache capacities"></a>
+<div class="links"><a href="figures/a100-capacity.pdf">A100 capacity control</a><a href="capacity_means.csv">Capacity means</a><a href="profile_means.csv">Device profiles</a></div></article>
+<article><div class="label">04 &nbsp; Simulation · A100 · 207,840 tokens</div>
+<h3>Earlier and unified scheduler results</h3>
+<p>With 27 SWE-bench agents, Distribution and Lazy Release reduced mean JCT by 24.2% and 37.2% under the earlier scheduler. The unified results were 12.5% and 23.8%. Each comparison uses that scheduler’s own Continuum TTL baseline. Timing fits, sequence limits and admission behavior also differed.</p>
+<a href="figures/archive.pdf"><img src="figures/archive.png" alt="Earlier and unified gains over each scheduler’s Continuum on SWE-bench, GAIA and Codex"></a>
+<div class="links"><a href="recent_table.csv">Earlier runs</a><a href="figures/admission.pdf">Admission control</a><a href="figures/admission-sensitivity.pdf">Sensitivity</a><a href="figures/scoring.pdf">Release cost variants</a></div></article>
+<h2 id="archive">Data and reproducibility</h2>
+<p>We replayed fixed token lengths with Qwen3-4B. This inference study measures serving time. It has no training curves or task accuracy scores. The logs preserve throughput, cache hits and demand. Uniform device utilization and peak memory time series were unavailable.</p>
+<div class="links"><a href="https://github.com/niko284/hpml-team10#66-quickstart-headline-result">Reproduce</a>
+<a href="https://github.com/niko284/hpml-team10/blob/main/docs/paper/supplement.pdf">Supplement</a>
+<a href="coverage.csv">Run inventory counts</a><a href="failed_records.csv">Excluded attempts</a>
+<a href="https://github.com/niko284/hpml-team10/blob/main/results/studies/repository_inventory.csv">Source paths and hashes</a></div>
+</main>
+<footer>COMS 6998 · Fall 2026 &nbsp; / &nbsp; Static experiment archive · Figures open as vector PDFs</footer>
+<script>
+"use strict";
+const data=/*DATA*/;
+const $=id=>document.getElementById(id);
+const labels={baseline:"LRU",always_hold:"Always hold",continuum:"Fixed 2 s",cost:"Continuum TTL",paper_ttl:"Table B = 0",bnow:"Current B",ema:"Moving average",dist:"Distribution",cost_release:"Lazy Release",pins_first:"Pins first"};
+const names={l4:"NVIDIA L4",a100:"NVIDIA A100",v5e:"TPU v5e",v6e:"TPU v6e"};
+const metrics={2:"Mean JCT (s)",6:"Mean B at return",7:"KV demand / capacity",8:"Preemptions per replay",9:"Average p90 JCT (s)",10:"Cache hit rate (%)",11:"Sessions per hour"};
+const fmt=(n,d=1)=>n.toLocaleString("en-US",{minimumFractionDigits:d,maximumFractionDigits:d});
+let sim=false;
+function options(id,values,show=x=>x){
+  const old=$(id).value;
+  $(id).replaceChildren(...values.map(x=>new Option(show(x),x)));
+  if(values.map(String).includes(old))$(id).value=old;
+}
+function render(){
+  $("sim").setAttribute("aria-pressed",String(sim));
+  $("hw").setAttribute("aria-pressed",String(!sim));
+  document.querySelectorAll(".sim").forEach(node=>node.hidden=!sim);
+  options("metric",Object.keys(metrics).filter(k=>!sim || k<9),k=>metrics[k]);
+  let rows=data.filter(r=>sim?r[9]===$("series").value && r[10]===$("work").value:typeof r[9]==="number");
+  options("device",Object.keys(names).filter(k=>rows.some(r=>r[0]===k)),k=>names[k]);
+  const dev=$("device").value;
+  rows=rows.filter(r=>r[0]===dev);
+  if(sim){
+    for(const [id,key] of [["agents",11],["kv",12]]){
+      options(id,[...new Set(rows.map(r=>r[key]))].sort((a,b)=>a-b),x=>fmt(x,0));
+      rows=rows.filter(r=>r[key]===Number($(id).value));
+    }
+  }
+  const order=Object.keys(labels);
+  rows.sort((a,b)=>order.indexOf(a[1])-order.indexOf(b[1]));
+  const ref=$("ref").value, i=ref==="cost"?5:4, m=Number($("metric").value);
+  const value=r=>m===8 && !sim ? r[m]/3 : r[m];
+  const max=Math.max(...rows.map(value)) || 1;
+  const refName=labels[ref];
+  $("title").textContent=metrics[m]+" · "+names[dev];
+  $("intro").textContent=sim ?
+    "CPU simulation · 32K context · Three paired seeds. The extended sweep uses longer session lists on the A100 and v6e. The blue bar marks "+refName+"." :
+    "SWE-bench · 48 sessions · 16 agents · 50,912 KV tokens · 16K context · Three replays per policy. Blue marks "+refName+".";
+  $("chart").innerHTML=rows.map(r=>{
+    const chosen=r[1]===ref;
+    const color=chosen?"#155484":r[1]==="cost"?"#00756d":"#829ba9";
+    return '<span class="'+(chosen?"ref":"")+'">'+labels[r[1]]+'</span><div class="track"><div class="bar" style="background:'+color+';width:'+100*value(r)/max+'%"></div></div><span class="value">'+fmt(value(r),[6,7].includes(m)?2:1)+'</span>';
+  }).join("");
+  const target=ref==="cost"?"dist":"cost",g=rows.find(r=>r[1]===target)[i];
+  $("delta").textContent=labels[target]+" vs. "+refName+" · "+fmt(Math.abs(g),2)+"% "+(g>=0?"lower":"higher")+" mean JCT. Positive gains in the table mean faster completion.";
+  const header=["Policy","JCT ± SD (s)","Gain vs. "+refName,"Mean B","KV demand / cap.","Preemptions / run"];
+  if(!sim)header.push("p90 (s)","Hits","Jobs / h");
+  $("table").innerHTML="<thead><tr>"+header.map(h=>'<th scope="col">'+h+'</th>').join("")+"</tr></thead><tbody>"+rows.map(r=>{
+    const gain=r[1]===ref?"Reference":(r[i]>0?"+":"")+fmt(r[i],2)+"%";
+    const cols=[fmt(r[2])+" ± "+fmt(r[3]),'<span class="'+(r[i]>0?"up":r[i]<0?"down":"ref")+'">'+gain+"</span>",fmt(r[6],2),fmt(r[7],2)+"×",fmt(r[8]/(sim?1:3))];
+    if(!sim)cols.push(fmt(r[9]),fmt(r[10])+"%",fmt(r[11]));
+    return '<tr><th scope="row">'+labels[r[1]]+"</th>"+cols.map(v=>"<td>"+v+"</td>").join("")+"</tr>";
+  }).join("")+"</tbody>";
+  $("guide").textContent="B counts running requests when an agent returns and can include prefill. Demand counts live prefixes even after eviction. "+(sim?"Gains average within-seed comparisons. Table B = 0 uses the zero-batch column of the cost table. Pins first changes release order while retaining the Continuum timer.":"Gains compare replay means. The p90 column averages three replay percentiles. Jobs per hour uses the total elapsed time.");
+  $("csv").href=sim?"scaling_means.csv":"hardware_means.csv";
+}
+$("sim").onclick=()=>{if(!sim){sim=true;render();$("agents").value="16";render();$("kv").value="50912";render()}};
+$("hw").onclick=()=>{sim=false;render()};
+document.querySelectorAll("select").forEach(select=>select.onchange=render);
+render();
+</script></body></html>
