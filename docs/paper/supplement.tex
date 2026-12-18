@@ -10,7 +10,11 @@
 \def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
     T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
 \usepackage{url}
-\newcommand{\methodref}[2]{\IfFileExists{figures/#1.pdf}{ (Fig.~\ref{#2})}{}}
+\usepackage[unicode,hidelinks,bookmarksnumbered=true]{hyperref}
+\definecolor{refblue}{RGB}{14,70,113}
+\hypersetup{colorlinks=true,linkcolor=refblue,citecolor=refblue,urlcolor=refblue}
+
+
 
 \begin{document}
 
@@ -316,6 +320,7 @@ so we compare policies within each row.
 
 \onecolumn
 \section*{Earlier simulator sweeps}
+\addcontentsline{toc}{section}{Earlier simulator sweeps}
 \noindent\footnotesize
 The tables on this page use the earlier unified simulator fits. The first gives ratios within a workload.
 The second gives times in seconds for additional traces and enlarged cache budgets. The A100 and v6e
@@ -398,6 +403,7 @@ The absolute times for 45 SWE-bench agents appear in the admission sensitivity t
 \clearpage
 
 \section*{Appendix\quad Additional measurements and run coverage}
+\addcontentsline{toc}{section}{Appendix: Additional measurements and run coverage}
 \footnotesize
 \setlength{\intextsep}{6pt}
 \renewcommand{\arraystretch}{0.91}
@@ -484,6 +490,7 @@ mean and P90 JCT, cache hit rate and preemptions.
 
 \clearpage
 \section*{Checks against hardware and simulation controls}
+\addcontentsline{toc}{section}{Checks against hardware and simulation controls}
 \noindent\footnotesize
 \textbf{Matched workload.} The 16K check uses one simulation per device and policy with the hardware session order, lengths
 and delays. Each of the 40 replays completed 536 requests, with 488 tool returns. The request signatures agreed with the
@@ -534,6 +541,7 @@ at 27 agents. Adding queue delay to the table cost increased mean JCT by 35.9\% 
 
 \clearpage
 \section*{Comparability and archive coverage}
+\addcontentsline{toc}{section}{Comparability and archive coverage}
 \noindent\footnotesize
 \textbf{Admission settings.}
 We compared two fit checks. Full input requires space for all uncached input tokens before prefill starts.
@@ -610,6 +618,7 @@ sets can overlap. All comparisons use paired workload inputs within a seed. Repo
 the chosen seeds or repeated executions of one workload.
 \clearpage
 \section*{Concurrency sweep\quad 48 sessions per trace on the L4 and A100}
+\addcontentsline{toc}{section}{Concurrency sweep: 48 sessions per trace on the L4 and A100}
 \begin{table}[!ht]
 \centering
 \caption{Simulated mean JCT (s) over seeds 0, 2 and 3. Bold marks the lowest unrounded mean. $N$ is the agent limit, $K$ is the shared KV capacity in tokens and $\bar B$ is the mean running count at return under Continuum TTL.}
@@ -689,6 +698,7 @@ A100 & Codex & 24 & 76,384 & 2.07 & 1188.6 & 1024.4 & 1028.9 & 1030.4 & 1015.5 &
 \noindent\footnotesize Continuum TTL uses the cold-prefill curve. Table $B=0$ uses the zero-batch column of the cost table. Pins first retains the Continuum timer and releases pins before preemption. Each row holds the session set, gaps and KV budget fixed across the eight policies. The longer replays have their own 16-agent controls.\par\normalsize
 \clearpage
 \section*{Concurrency sweep\quad 48 sessions per trace on v5e and v6e}
+\addcontentsline{toc}{section}{Concurrency sweep: 48 sessions per trace on v5e and v6e}
 \begin{table}[!ht]
 \centering
 \caption{Simulated mean JCT (s) over seeds 0, 2 and 3. Bold marks the lowest unrounded mean. $N$ is the agent limit, $K$ is the shared KV capacity in tokens and $\bar B$ is the mean running count at return under Continuum TTL.}
@@ -759,6 +769,7 @@ v6e & Codex & 24 & 76,384 & 2.17 & 528.6 & 435.7 & 437.6 & 438.2 & 434.9 & 433.8
 \noindent\footnotesize Continuum TTL uses the cold-prefill curve. Table $B=0$ uses the zero-batch column of the cost table. Pins first retains the Continuum timer and releases pins before preemption. Each row holds the session set, gaps and KV budget fixed across the eight policies. The longer replays have their own 16-agent controls.\par\normalsize
 \clearpage
 \section*{Concurrency sweep\quad 144 SWE-bench, 93 GAIA and 144 Codex sessions on the A100 and v6e}
+\addcontentsline{toc}{section}{Concurrency sweep: 144 SWE-bench, 93 GAIA and 144 Codex sessions on the A100 and v6e}
 \begin{table}[!ht]
 \centering
 \caption{Simulated mean JCT (s) over seeds 0, 2 and 3. Bold marks the lowest unrounded mean. $N$ is the agent limit, $K$ is the shared KV capacity in tokens and $\bar B$ is the mean running count at return under Continuum TTL.}
