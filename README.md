@@ -24,7 +24,9 @@ The areas above summarize project roles. Each member's own two-to-four-sentence 
 - **Edward Zhang** — pending. [Earlier scheduler experiments](results/dashboard/recent_table.csv)
 - **Nikolaos Balassis** — pending. [Matched runs](docs/MATCHED.md) and [scaling](docs/SCALING32.md)
 - **Zoe Li** — pending. [A100 archive](docs/CAMPAIGN.md#a100-hardware)
-- **Radoslav Kolev** — pending. [Experiment setup](#2-model-and-setup)
+- **Radoslav Kolev** — Worked alongside Niko to implement Continuum Cost model TTL on GPU and TPU. Designed the experiments to investigate original question of porting Continuum to TPU.
+-
+   [Experiment setup](#2-model-and-setup)
 
 ## Submission Links
 
