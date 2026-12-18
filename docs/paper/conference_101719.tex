@@ -63,7 +63,8 @@ completion time by 4.7--21.8\% relative to LRU. Each of our batch-aware
 TTL implementations finished within 2\% of Continuum. In an A100 simulation with 27 SWE-bench
 agents and a 207,840-token cache, the distribution estimator and
 Lazy Release reduced mean completion time by 12.5\% and 23.8\%
-relative to Continuum. Both gains grew with the number of requests decoding at each return.
+relative to Continuum. On this workload, both gains grew as a
+larger cache allowed more requests to run together.
 
 
 \begin{IEEEkeywords}
@@ -338,271 +339,270 @@ Section~\ref{sec:profiles} uses this control as its Continuum
 reference throughout.
 
 \section{Experiments}\label{sec:exp}
-We first measured the running batch on hardware. We then varied
-the agent limit and cache capacity independently in simulation.
+We measured batch-aware retention on hardware, validated the
+simulator and varied concurrency and KV capacity independently.
+We then tested larger profiles and revisited earlier A100 results.
 
 \begin{figure*}[t]
 \centering
 \includegraphics[width=.94\textwidth]{figures/hardware-gains.pdf}
-\caption{Mean JCT reductions on hardware with 16 SWE-bench agents.
-Panel (a) compares Continuum TTL with LRU. Panel (b) shows the
-additional gain or slowdown relative to Continuum TTL on a finer scale.
-Each point uses three replays.}
+\caption{Mean JCT reductions with 16 SWE-bench agents, averaged over three hardware replays. Panel (a) compares Continuum TTL with LRU. Panel (b) shows the additional gain over Continuum TTL on a finer scale. Negative values indicate a slowdown.}
 \label{fig:hw}
 \end{figure*}
 
-\subsection{Workloads and comparisons}
+\subsection{Common setup}\label{sec:common}
 We replayed SWE-bench, GAIA and Codex sessions on Qwen3-4B,
-preserving each turn's recorded prompt and output length.
+preserving the prompt and output lengths of each turn. Experiments~1
+and~2 use the same SWE-bench sessions. Experiments~3 and~4
+cover all three workloads.
 
-\textbf{Context length and cache capacity.}
 The context limit counts prompt and generated tokens in
-\emph{one request}. We used 16K (16,384 tokens) on hardware and
-in the matching simulation, then 32K (32,768 tokens) for scaling.
-The KV cache capacity $K$ is shared \emph{across requests}.
-On hardware, 16 agents shared 50,912 KV tokens.
+\emph{one request}. We used 16K (16,384 tokens) in Experiments~1
+and~2 and 32K (32,768 tokens) in Experiments~3 and~4.
+The KV cache capacity $K$ is shared across all $N$ concurrent
+agents, including those waiting for tools.
 
-\textbf{Agent limit and running batch.}
-The agent limit $N$ includes sessions waiting for tools.
-These sessions can hold cache blocks without decoding.
-We measure $B$ by counting running requests just before each
-tool return. This count can include prefill.
+\textbf{Metric.} Let $J_p$ be mean JCT over completed sessions
+under policy $p$. The gain over $r$ is $100(1-J_p/J_r)$ percent.
+We compare three-replay means on hardware unless noted.
+In simulation, we average within-seed gains, weighting devices
+and workloads equally.
 
-\textbf{Comparisons.}
-Gains are percentage reductions in mean JCT. On hardware,
-we compare averages over three replays. In simulation, we
-compute gains within each seed and then average, weighting
-devices and workloads equally.
+\textbf{Policies.} LRU uses vLLM's request queue and prefix
+cache. The other seven policies prioritize jobs with a pin
+and otherwise use each job's first arrival time. Always hold never expires
+a pin. Fixed TTL skips pinning if the tool's historical mean
+duration exceeds two seconds. Otherwise, it pins for two seconds.
 
-\textbf{Policies.}
-LRU uses vLLM's request queue. The other seven policies
-prioritize jobs with a pin and otherwise use arrival order.
-Always hold pins until return. Fixed TTL skips pinning if the
-tool's historical mean duration exceeds two seconds. Otherwise,
-it pins for two seconds. Continuum TTL assumes $B=0$. Current
-$B$, moving average and distribution use Eq.~\eqref{eq:cexp}.
-Lazy Release uses Eq.~\eqref{eq:lazy} with $\kappa=2$.
+Continuum TTL uses Eq.~\eqref{eq:ttl} with $B=0$. Current $B$,
+moving average and distribution substitute the expected cost
+in Eq.~\eqref{eq:cexp}. Lazy Release uses Eq.~\eqref{eq:lazy}
+with $\kappa=2$.
 
-\subsection{Hardware results at 16 agents}
-We ran each policy three times per device on two NVIDIA GPUs
-(L4 and A100) and two Google TPUs (v5e and v6e). All 96 replays used the same 48 SWE-bench
-sessions (536 requests), scheduler revision and TraceLab delays
-(seed 0, capped at 60\,s). Continuum variants shared the same
-initial tool history. Both GPUs used batch-invariant execution.
-Before timing each new policy, we checked six greedy outputs
-against the same worker's baseline.
+We also test two controls. \emph{Pins first} keeps the Continuum
+timer but releases pins before preempting (Section~\ref{sec:early}).
+\emph{Table $B=0$} uses column zero of the batch-aware cost
+table for Continuum's reload cost (Section~\ref{sec:sim}).
 
-\textbf{Calibration.}
-We measured cold prefill time for Continuum TTL on each device.
-For the batch-aware timers, we fit step times on two other sets
-of 24 SWE-bench sessions, one at 6 agents and one at 16. Neither
-set overlapped the other or the timed sessions. Only calibration
-used a 128-token output cap and tool delays scaled by 0.05.
+\subsection{Experiment 1: Hardware at 16 agents}
+\textbf{Setup.} We ran all eight policies three times on each of
+four devices (NVIDIA L4 and A100, Google TPU v5e and v6e).
+All 96 replays used 48 SWE-bench sessions, 536 requests and
+$N=16$ agents sharing $K=50{,}912$ KV tokens in 1,591 blocks.
+We sampled TraceLab delays once with seed 0, capped them at
+60\,s and held them fixed across all replays. Continuum
+variants started with the same tool history.
+
+All devices ran the same scheduler revision. Both GPUs used
+batch-invariant execution. Before timing a new policy, we checked
+six greedy outputs against the same worker's baseline.
+
+\textbf{Calibration.} We measured cold prefill time on each
+device for Continuum TTL. To build the batch-aware cost table
+$f(L,B)$, we fit step times on two separate sets of 24 SWE-bench
+sessions per device, one at 6 agents and one at 16. Neither set
+overlapped the other or the timed workload. Only calibration used
+a 128-token output cap and tool delays scaled by 0.05.
 
 For Lazy Release, we divided 4,096 tokens by the fitted reload
-time at that length with $B=0$. This gave prefill rates $\rho$
-of 4,705 tokens/s on L4, 19,813 on A100, 17,627 on v5e and
-44,685 on v6e.
+time at that length with $B=0$. The resulting prefill rates
+$\rho$ were 4,705 tokens/s on L4, 19,813 on A100, 17,627 on
+v5e and 44,685 on v6e.
 
-\textbf{Memory pressure.}
-Keeping every live prefix would have required 2.67--3.29
-times the available cache on average. This estimate includes
-prefixes already evicted. Every replay had preemptions.
+\textbf{Results.} Continuum TTL reduced mean JCT relative to LRU on
+all four devices, by 4.7--21.8\% (\hyperref[fig:hw]{Fig.~\ref*{fig:hw}}a). Estimating
+$B$ added little on top of that (\hyperref[fig:hw]{Fig.~\ref*{fig:hw}}b). All three
+batch-aware timers finished within 2\% of Continuum on every device.
+Moving average had the lowest observed mean on three devices, but
+its A100 advantage was only 0.12\,s, compared with a sample
+standard deviation of 1.12\,s for Continuum TTL. Lazy Release was
+1.6--4.8\% slower than Continuum. \tablink{tab:policies} gives the
+absolute times.
 
-Despite this pressure, few requests ran together. Under
-Continuum TTL, mean $B$ across the 488 returns per replay
-was 6.02 on L4, 5.60 on A100, 5.39 on v5e and 4.36 on v6e.
+\textbf{Memory pressure and running batch.}
+We counted each live session's prompt and output tokens until
+its next turn or completion, even after eviction. Time-averaged demand was 2.67--3.29
+times capacity, and every replay recorded preemptions.
 
-\textbf{Policy effects.}
-Continuum TTL reduced mean JCT by 4.7--21.8\% over LRU
-(\hyperref[fig:hw]{Fig.~\ref*{fig:hw}}). All three batch-aware
-timers came within 2\% of Continuum on every device. Moving
-average had the lowest mean on three devices, but its A100
-advantage was just 0.12\,s against a run-to-run standard
-deviation of 1.12\,s for Continuum. Lazy Release was
-1.6--4.8\% slower than Continuum. \tablink{tab:policies}
-gives the absolute times.
+Agents waiting on tools can occupy cache space without decoding.
+We estimated $B$ from the running count just before each of
+the 488 returns per replay. This count can include prefill.
+Under Continuum TTL, mean $B$ was only 6.02 on L4, 5.60 on
+A100, 5.39 on v5e and 4.36 on v6e.
 
-\textbf{Releasing pins first on v5e.}
-We kept the Continuum timer and released pins before preempting
-running requests (Section~\ref{sec:early}). Across three replays,
-preemptions fell from 61 to 27. Mean JCT rose slightly, from
-147.74 to 148.79\,s, while the average of the three 90th
-percentiles fell from 277.25 to 268.36\,s. This control releases
-pins by expiration time. Lazy Release scores the remaining tool
-wait against reload cost.
+\textbf{Release order on v5e.} With the same Continuum timer,
+releasing pins first cut preemptions from 61 to 27 across three
+replays. Mean JCT rose from 147.74 to 148.79\,s, while the
+average of the three 90th percentiles fell from 277.25 to
+268.36\,s. This control ranks pins by expiration time. Lazy
+Release ranks them by residual tool time and reload cost.
 
 \begin{figure*}[t]
 \centering
 \includegraphics[width=.96\textwidth]{figures/matched-validation.pdf}
-\caption{Hardware and simulation on the same 48 sessions. Panels
-(a) and (b) compare the running count and gain over LRU under
-Continuum TTL. Panel (c) compares the smaller gain from distribution
-over Continuum TTL.}
+\caption{Hardware and simulation on the same 48 SWE-bench sessions. Panels (a) and (b) use Continuum TTL. Panel (c) shows the additional gain from distribution over Continuum TTL.}
 \label{fig:check}
 \end{figure*}
 
-\subsection{Simulator accuracy}
-We froze the timing models and replayed the same 48 sessions
-with the 16K context limit. We checked session order, token
-lengths, tool delays and request counts. For each device and
-policy, we compared one deterministic prediction with the mean
-of three hardware replays.
+\subsection{Experiment 2: Checking the simulator against hardware}
+Before testing larger batches, we froze the timing models
+and replayed the exact inputs from Experiment~1. We checked
+session order, prompt and output lengths, tool delays and
+request counts. We compared one deterministic prediction per
+device and policy with the mean of three hardware replays.
+We simulated both additional controls separately.
 
-The mean absolute percentage error was 3.92\% across the 32
-JCT predictions. On every device, the simulator predicted
-Continuum's mean $B$ within 0.10 requests and its gain over
-LRU within 0.5 percentage points
+\textbf{Results.} Mean absolute percentage error in mean JCT
+was 3.92\% across 32 comparisons (2.72\% on L4, 2.10\% on
+A100, 6.99\% on v5e and 3.88\% on v6e). On every device, the
+simulator predicted Continuum's mean $B$ within 0.10 requests
+and its gain over LRU within 0.5 percentage points
 (\hyperref[fig:check]{Fig.~\ref*{fig:check}}).
 
-For the batch-aware timers, the simulator correctly predicted
-whether they beat Continuum in only four of twelve comparisons. On L4, for example, it predicted
-a 2.7\% gain for distribution where we measured a 1.2\%
-slowdown. We therefore use simulation to study trends across
-loads and treat small differences between timers cautiously.
+For the batch-aware timers, the simulator predicted the
+direction of the change from Continuum correctly in only four
+of twelve comparisons. On L4 it predicted a 2.7\% gain for
+distribution where hardware measured a 1.2\% slowdown.
+We therefore use simulation to study trends across loads
+and interpret small differences cautiously.
 
 \begin{figure*}[t]
 \centering
 \includegraphics[width=.76\textwidth]{figures/scaling-grid.pdf}
-\caption{A100 and v6e simulations. Read across a row to increase the
-agent limit at fixed capacity, or down a column to increase capacity
-at a fixed agent limit. Panel (a) shows mean $B$ under Continuum TTL.
-Panels (b) and (c) show gains over Continuum. Each cell averages two
-devices, three workloads and three seeds.}
+\caption{Simulated scaling on the A100 and v6e. Read across a row to change only concurrency, down a column to change only cache capacity, and along the diagonal for 3,182 KV tokens per agent. Panel (a) uses Continuum TTL. Panels (b) and (c) show JCT reductions relative to it. Each cell averages two devices, three workloads and three seeds.}
 \label{fig:scaling}
 \end{figure*}
 
-\subsection{Scaling concurrency and capacity}
-For the scaling experiments, we raised the context limit to 32K.
-This changed which sessions qualified, so we reran the 16-agent
-baseline on each new workload. We kept the same full-input
-admission rule as on hardware. Before starting prefill, the
-scheduler checks that the cache can hold the entire uncached
-part of the prompt.
+\subsection{Experiment 3: Scaling concurrency and capacity}
+\textbf{Setup.} We varied agent count and KV capacity independently,
+keeping full-input admission as on hardware.
+Before starting prefill, the scheduler checks that enough KV
+blocks are free for the entire uncached input. We retained the
+cold-prefill reference, warm tool history and $h=20$.
 
-We set limits of 2,048 tokens per step and 256 sequences.
-We retained the hardware study's initial tool history and
-half-life of 20 returns. Within each seed (0, 2 or 3), all
-policies saw the same sessions and tool delays.
+At the 32K context limit, we allowed 2,048 tokens per step
+and at most 256 sequences. Within each seed (0, 2 or 3),
+policies saw the same ordered sessions and TraceLab delays
+capped at 60\,s. Table $B=0$ and pins first replaced always
+hold and fixed TTL. We ran 165 configurations (55 settings across three
+workloads) for 3,960 replays. See \tablink{tab:norm} for Stage~2
+and the \suplink{8} for both stages.
 
-We replaced always hold and fixed TTL with two controls.
-One uses the $B=0$ column of the reload cost table. The
-other releases pins first. Across 165 configurations, eight
-policies and three seeds gave 3,960 replays. \tablink{tab:norm}
-summarizes the extended sweep. The \suplink{8} lists all 165 rows.
+\textbf{Stage 1: 8 to 24 agents on four devices.}
+We drew 48 sessions per workload. The larger context limit
+changed which sessions qualified, so we reran the 16-agent
+reference on these inputs. At 50,912 KV tokens, device means
+of $B$ under Continuum ranged from 2.15 to 2.48 at 16 agents
+and 2.26 to 2.46 at 24. Distribution stayed within 1\% of
+Continuum on each device on average.
 
-\textbf{From 16 to 24 agents on four devices.}
-We replayed 48 sessions per workload. With 50,912 shared KV tokens,
-mean $B$ under Continuum stayed between 2.15 and 2.48 across
-devices at both agent limits. On each device, distribution's
-mean JCT was within 1\% of Continuum's. At 24 agents, raising
-capacity to 76,384 tokens brought mean $B$ to 3.64--4.05 on
-L4, A100 and v6e. The v5e was already at its capacity limit.
+With 24 agents and 76,384 KV tokens, mean $B$ reached 3.96
+on L4, 4.05 on A100 and 3.64 on v6e. For v5e, we kept the
+hardware cache limit of 50,912 tokens.
 
-\textbf{From 16 to 48 agents on A100 and v6e.}
-We tested 16, 32 and 48 agents at each of three cache sizes
-(\hyperref[fig:scaling]{Fig.~\ref*{fig:scaling}}). These longer
-replays used 144 SWE-bench, 93 GAIA and 144 Codex sessions.
+\textbf{Stage 2: 16 to 48 agents on A100 and v6e.}
+We replayed 144 SWE-bench, 93 GAIA and 144 Codex sessions
+at 16, 32 and 48 agents and three cache capacities
+(\hyperref[fig:scaling]{Fig.~\ref*{fig:scaling}}).
+With 50,912 KV tokens, tripling the agent limit raised mean
+demand from 4.06 to 8.51 times capacity. Mean $B$ moved only
+from 2.27 to 2.42. Distribution gained 0.2\% over Continuum
+at 48 agents.
 
-\emph{More agents at fixed capacity.}
-With 50,912 KV tokens, increasing the agent limit from 16 to
-48 raised demand from 4.06 to 8.51 times capacity. Mean $B$
-rose only from 2.27 to 2.42. At 48 agents, distribution
-improved on Continuum by just 0.2\%.
+With 48 agents, tripling capacity to 152,736 tokens raised
+mean $B$ to 9.31. Distribution reduced mean JCT by 23.8\%
+against LRU and 3.3\% against Continuum. Its 2.3\% gain over
+Table $B=0$ isolates the effect of estimating $B$, since both
+policies use the same cost table.
 
-\emph{More cache at fixed concurrency.}
-With 48 agents, tripling the cache to 152,736 tokens raised
-mean $B$ to 9.31. Distribution's gain over Continuum grew to
-3.3\%. Its gain over LRU was 23.8\%. Using the $B=0$ column
-of the same cost table as the reference isolates the effect
-of estimating $B$, a 2.3\% gain.
+At this capacity, distribution's gain over Continuum rose
+from 2.2\% to 3.1\% to 3.3\% as the agent limit increased
+from 16 to 32 to 48. The last 16 agents added little.
 
-At this capacity, distribution's gain over Continuum changed
-little from 32 to 48 agents (3.1\% to 3.3\%).
-
-\textbf{Lazy Release.}
-At 48 agents, Lazy Release beat Continuum by 5.4\% with the
-smallest cache and was 0.7\% slower with the largest.
-GAIA accounted for most of the gain at the smallest capacity
-(17.3\%). SWE-bench gained 0.2\% and Codex slowed by 1.2\%.
-Lazy Release uses the batch at allocation failure and the
-remaining tool wait. The batch at return alone cannot explain
-these differences.
+\textbf{Lazy Release.} At 48 agents, Lazy Release beat Continuum
+by 5.4\% with the smallest cache and was 0.7\% slower with the
+largest. With the smallest cache it gained 17.3\% on GAIA and
+0.2\% on SWE-bench but slowed Codex by 1.2\%. Lazy Release
+uses the batch at allocation failure and the remaining tool
+delay, so the batch at return alone cannot explain these gains.
 
 \begin{figure*}[t]
 \centering
-\includegraphics[width=.96\textwidth]{figures/a100-capacity.pdf}
-\caption{A100 simulations at two cache capacities. Each row uses
-the same sessions and agent limit (in parentheses). Points show
-three-seed means and lines span the seed range. Each gain uses
-Continuum TTL at the same capacity.}
+\includegraphics[width=.73\textwidth]{figures/a100-capacity.pdf}
+\caption{Simulated A100 capacity comparison. Parentheses give the agent limit. Within each row only the budget changes.
+Points show three-seed means and lines span the observed seed range. Panel (a) measures $B$ under Continuum TTL.
+Panels (b) and (c) give mean JCT reductions against the same-budget Continuum TTL.}
 \label{fig:capacity}
 \end{figure*}
 
-\subsection{Higher-load simulations}
+\subsection{Experiment 4: Larger simulated deployments}
 \label{sec:profiles}
-We tested the eight hardware policies and the pins-first
-control on 15 device and workload pairs (\hyperref[tab:policies]{Table~\ref*{tab:policies}, p.~\pageref*{tab:policies}}).
-This separate 32K study used different sessions and timing
-fits, no initial tool history and a half-life of 10 returns.
-Here Continuum used the $B=0$ column of the cost table.
-We therefore compare policies within this study using the
-same inputs and cache capacity.
+\textbf{Setup.} We simulated the eight hardware policies and the
+pins-first control on 15 device and workload pairs (\tablink{tab:policies}).
+We used three seeds, full-input admission, a 32K context,
+$h=10$ and no initial tool history. Sessions and timing fits
+differ from Experiment~3. Continuum used Table $B=0$.
 
-\textbf{Changing only capacity.}
-For the same 27 SWE-bench agents on the A100, increasing the cache
-from 152,736 to 207,840 tokens raised mean $B$ from 8.05 to
-11.09 (\hyperref[fig:capacity]{Fig.~\ref*{fig:capacity}}).
-Distribution's gain over Continuum rose from 6.9\% to 12.5\%.
-Lazy Release's gain rose from 12.9\% to 23.8\%.
+\textbf{Results.} The largest profile shows the clearest effect.
+With 27 SWE-bench agents and 207,840 A100 KV tokens, mean JCT was
+2,022\,s for LRU, 817\,s for Continuum, 715\,s for distribution and
+622\,s for Lazy Release. Distribution and Lazy Release gained
+64.6\% and 69.2\% over LRU, and 12.5\% and 23.8\% over Continuum.
+On this workload, even always hold (800\,s) outperformed Continuum.
 
-At the larger capacity, mean JCT was 2,022\,s for LRU,
-817\,s for Continuum, 715\,s for distribution and 622\,s for
-Lazy Release. Both policies also beat Continuum on Codex
-(27 agents) and GAIA (56 agents) in every seed at both capacities.
+\textbf{Changing only capacity.} To separate capacity from the
+other differences between profiles, we reran Continuum,
+distribution and Lazy Release on identical inputs at 152,736 and
+207,840 tokens (\hyperref[fig:capacity]{Fig.~\ref*{fig:capacity}}). The 27 replays at the
+larger budget reproduced the earlier means exactly, so we count
+them once. On SWE-bench, the larger budget raised mean $B$ from
+8.05 to 11.09, distribution's gain from 6.9\% to 12.5\% and Lazy
+Release's gain from 12.9\% to 23.8\%. At the larger budget, 27
+Codex agents produced a smaller batch (7.44) and smaller gains
+(6.5\% and 11.6\%). GAIA with 56 agents produced the largest batch
+(14.82) and gains of 15.9\% and 18.7\%. Both policies improved on
+Continuum in every seed, at both budgets, on all three workloads.
 
-\subsection{Earlier A100 results and admission}
-The earlier A100 simulations showed larger gains over their
-own Continuum baseline on SWE-bench. Distribution gained
-24.2\% and Lazy Release gained 37.2\%
-(\hyperref[app:earlier]{Appendix~B}).
-
+\subsection{Experiment 5: Reconciling earlier results}
 \begin{figure}[!ht]
 \centering
-\includegraphics[width=.99\columnwidth]{figures/admission.pdf}
-\caption{Mean JCT for 45 SWE-bench agents in the v5e simulation.
-Both rows use the same cache capacity. The first row checks space
-for the entire uncached input and the second for its first chunk.
-Lower is better.}
+\includegraphics[width=.76\columnwidth]{figures/admission.pdf}
+\caption{Admission sensitivity in a v5e simulation with 45 SWE-bench agents and an enlarged cache. Lower is better.}
 \label{fig:admission}
 \end{figure}
 
-\textbf{Admission control.}
-We changed only the admission rule in a v5e simulation with
-200 SWE-bench sessions, 45 agents, 64 sequence slots and
-426,672 KV tokens. Checking space only for the first prefill
-chunk lets a request start and run out of memory later.
-Switching from full-input to first-chunk admission raised
-Continuum preemptions from 110 to 1,837. Distribution's gain
-rose from 4.9\% to 13.8\%.
+Earlier A100 simulations reported SWE-bench gains of 24.2\%
+for distribution and 37.2\% for Lazy Release
+(\hyperref[app:earlier]{Appendix~B}), compared with 12.5\%
+and 23.8\% in Experiment~4. Each study used its own Continuum
+baseline. We tested how admission affects that comparison.
 
-The baseline itself slowed down. Continuum's mean JCT rose
-from 1,699\,s with full-input admission to 2,067\,s with
-first-chunk admission. Distribution took 1,782\,s under the
-first-chunk rule, still longer than Continuum under the
-full-input rule (\hyperref[fig:admission]{Fig.~\ref*{fig:admission}}).
-First-chunk admission increased distribution's relative gain
-at all five loads under both timing fits. This test cannot
-establish how much of the A100 difference admission explains.
+\textbf{Setup.} We held 200 SWE-bench sessions, 45 agents, a v5e
+timing model, 64 sequence slots and 426,672 KV tokens fixed. We
+then switched from full-input admission, used in every experiment
+above, to first-chunk admission, which checks only that the first
+prefill chunk fits.
 
-\textbf{Higher-load hardware checks.}
-In separate A100 runs, Lazy Release reduced mean JCT by 39.5\%
-over LRU with 56 GAIA agents. That study omitted Continuum TTL.
-With 27 Codex agents and recorded tool delays, the best batch-aware
-timer gained 1.6\% over Continuum. Each policy ran once.
+\textbf{Results.} Under first-chunk admission a request can
+start and run out of memory later. Continuum preemptions rose
+from 110 to 1,837 and distribution's gain rose from 4.9\%
+to 13.8\%. Mean JCT still favored Continuum with full-input admission
+(1,699\,s) over distribution with first-chunk admission
+(1,782\,s) (\hyperref[fig:admission]{Fig.~\ref*{fig:admission}}).
+
+First-chunk admission increased relative gains at all five
+loads with both timing fits. This test cannot establish how
+much of the earlier A100 difference admission explains.
+
+\textbf{Higher-load hardware checks.} Two separate A100 studies
+used one replay per tested policy. With 56 GAIA agents, Lazy Release gained
+39.5\% over LRU. That study omitted Continuum TTL. With 27
+Codex agents and recorded delays, the best batch-aware timer
+gained 1.6\% over Continuum. Recorded delays also reduced gains
+in simulation (\hyperref[app:earlier]{Appendix~B}).
 
 \section{Conclusion}
-At 16 agents on hardware, Continuum TTL accounted for most of the gain over LRU (4.7--21.8\%), and every batch-aware timer stayed within 2\% of it. In simulation, a larger cache let more requests decode together, and the gains grew with the batch: with 27 SWE-bench agents on the A100, distribution and Lazy Release improved on Continuum by 12.5\% and 23.8\%. At 48 agents with the smallest cache, Lazy Release's gain ranged from $-1.2$\% on Codex to 17.3\% on GAIA. A matched hardware test at two capacities would show whether these high-load gains transfer.
+At 16 agents on hardware, Continuum TTL cut mean JCT by 4.7--21.8\% versus LRU. All three batch-aware timers stayed within 2\% of Continuum. In simulation with 27 SWE-bench agents on A100, a larger cache raised mean $B$ from 8.05 to 11.09. Distribution and Lazy Release then reduced mean JCT relative to Continuum by 12.5\% and 23.8\%. At 48 agents with the smallest cache, Lazy Release's gain ranged from $-1.2$\% on Codex to 17.3\% on GAIA. A two-capacity hardware test could check whether these gains transfer.
 
 \begin{thebibliography}{00}
 \bibitem{vllm} W. Kwon, Z. Li, S. Zhuang, Y. Sheng, L. Zheng, C. H. Yu, J. E. Gonzalez, H. Zhang, and I. Stoica, ``Efficient memory management for large language model serving with PagedAttention,'' in Proc. ACM SOSP, 2023.
@@ -721,7 +721,7 @@ across seeds. Ranges describe the observed replays and are not confidence interv
 \noindent\footnotesize
 The earlier implementation in \nolinkurl{https://github.com/Edwardzzz-c/continuum_gpu} supplies two complementary comparisons.
 \tablink{tab:recent} shows the \href{https://github.com/niko284/hpml-team10/blob/main/results/dashboard/recent_table.csv}{smaller device profiles}. \hyperref[fig:archive]{Figure~\ref*{fig:archive}} revisits the \href{https://github.com/niko284/hpml-team10/blob/main/results/dashboard/original_policy_pairs.csv}{full A100} with 207,840 KV tokens.
-The device profiles, implementations and delay models define separate experiments. We compute each gain within its own replay group.
+The device profiles, implementations and delay models define separate experiments. We compute each gain within its own replay group.\par
 \begin{table}[!ht]
 \centering
 \caption{Earlier scheduler simulations, mean JCT (s) over seeds 0, 2 and 3. $N$ counts agents and $S$ counts sessions.
@@ -777,5 +777,7 @@ Lazy Release at $\kappa=2$. The \suplink{6} compares all eight A100 cases and th
 
 \section*{Appendix C\quad AI use disclosure}
 \addcontentsline{toc}{section}{Appendix C: AI use disclosure}
-\noindent [FILL IN]
+\noindent Yes. ChatGPT (Codex) assisted with experiment scripts and debugging, run reconciliation,
+quantitative analysis, plotting, and drafting and revising parts of the report, including the results and interpretation.
+Automated checks compared the reported metrics with archived runs and regenerated the tables and figures.
 \end{document}
