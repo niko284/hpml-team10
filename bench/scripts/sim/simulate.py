@@ -46,24 +46,28 @@ class Session:
         self.cur = None
 
 
-def run(args):
+def run(args, *, prepared_sessions=None, sched_policy=None, manifest=None, engine_type=SimEngine):
+    """Run a replay. Campaigns may supply ordered, gap-resampled sessions and policy settings."""
     try:
-        sched_policy = configure_policy(args.policy, pin_ttl=args.pin_ttl, kappa=args.kappa,
-                                        prefill_tps=args.prefill_tps, cost_table=args.cost_table,
-                                        b_halflife=args.b_halflife)
+        if sched_policy is None:
+            sched_policy = configure_policy(args.policy, pin_ttl=args.pin_ttl, kappa=args.kappa,
+                                            prefill_tps=args.prefill_tps, cost_table=args.cost_table,
+                                            b_halflife=args.b_halflife)
     except ValueError as e:
         raise SystemExit(str(e))
     tm = TimingModel(args.timing_model)
-    sessions = replay.load_sessions(args.trace, args.source, args.max_context, args.max_output,
-                                    args.min_turns)
-    random.Random(args.seed).shuffle(sessions)
-    sessions = sessions[: args.num_sessions]
-    if args.gap_model != "trace":
-        replay.resample_gaps(sessions, json.load(open(args.gap_model)), args.gap_seed, args.gap_cap)
+    sessions = prepared_sessions
+    if sessions is None:
+        sessions = replay.load_sessions(args.trace, args.source, args.max_context, args.max_output,
+                                        args.min_turns)
+        random.Random(args.seed).shuffle(sessions)
+        sessions = sessions[: args.num_sessions]
+        if args.gap_model != "trace":
+            replay.resample_gaps(sessions, json.load(open(args.gap_model)), args.gap_seed, args.gap_cap)
     if args.session_rate:
         raise SystemExit("open-loop (--session-rate) is not simulated yet")
 
-    eng = SimEngine(sched_policy, model=args.model, num_blocks=args.num_gpu_blocks, block_size=args.block_size,
+    eng = engine_type(sched_policy, model=args.model, num_blocks=args.num_gpu_blocks, block_size=args.block_size,
                     max_model_len=args.max_context, max_num_batched_tokens=args.max_num_batched_tokens,
                     max_num_seqs=args.max_num_seqs, hash_algo=args.hash_algo,
                     kv_cache_dtype=args.kv_cache_dtype)
@@ -228,7 +232,8 @@ def run(args):
     with open(os.path.join(args.out, "sessions.jsonl"), "w") as f:
         for r in sess_log:
             f.write(json.dumps(r) + "\n")
-    manifest = replay.client_manifest(args)
+    if manifest is None:
+        manifest = replay.client_manifest(args)
     capacity = args.num_gpu_blocks * args.block_size
     summary = replay.build_summary(args, manifest, results, req_log, t_begin, wall, capacity,
                                    dict(eng.counters))
@@ -241,6 +246,8 @@ def run(args):
         # Continuum's own event log (same as the server's scheduler_timestamps)
         "continuum_events": eng.continuum_event_counts(),
     }
+    if hasattr(eng, "telemetry"):
+        summary["simulated"]["telemetry"] = eng.telemetry()
     json.dump(summary, open(os.path.join(args.out, "summary.json"), "w"), indent=2)
     return summary
 

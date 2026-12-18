@@ -1,0 +1,11 @@
+{
+  "cold_fit_net_of_overhead": {
+    "a": -0.0012356229277794579,
+    "b": 4.543000716568762e-05,
+    "c": 1.9415256720997223e-09
+  },
+  "max_measured_tokens": 16128,
+  "date": "2026-11-22T08:30:36+0000",
+  "source_sha256": "e4eacfed5e20a1f5eb4d6e8732534404ca368de8a66be0213ee4d784bb75dea7",
+  "prefill_tps": 17627.136149830658
+}
