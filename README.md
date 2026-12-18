@@ -1,126 +1,224 @@
-# HPML Team 10: hardware-aware KV-cache retention for agents (GPU vs. TPU)
+# HPML Final Project: Batch-Aware KV Cache Retention for LLM Agents
 
-## Verified results
+COMS 6998 High Performance Machine Learning · Columbia University · Fall 2026
 
-| Data | Coverage |
-|---|---|
-| [Matched hardware measurements](results/matched/measurements.csv) | Eight policies on L4, TPU v5e and TPU v6e, three repetitions each. [Workload and control reuse](docs/MATCHED.md) |
-| [Rerun inventory](results/rerun_status.csv) | One row per original configuration. Filter by `status` to separate verified, outstanding and excluded rows. The device column identifies L4 substitutions. |
-| [TPU validation](results/calibration/v5e/validation.json) | Six held-out hardware runs. [Fit inputs](results/calibration/v5e/sources.json) |
-| [L4 validation](results/calibration/l4/validation.json) | Twelve held-out hardware runs with 16,986 paired requests. [Fit inputs and validation coverage](results/calibration/l4/sources.json) |
+Instructor · Dr. Kaoutar El Maghraoui
 
-The inventory covers 123 hardware runs and 884 simulations, including [11 A100 hardware runs from Zoe](docs/CAMPAIGN.md#a100-hardware). Ten rows of the matched comparison also appear in the inventory, giving 185 distinct hardware runs across the two tables. Separate probes and the matched study's calibration workloads are outside this count. The former RTX 5080 workloads use L4 hardware and L4 simulation timings. The 556 A100 simulations remain out of scope.
+[Experiment dashboard](https://niko284.github.io/hpml-team10/) · [Reproduce the headline result](#66-quickstart-headline-result) · [Matched workload](docs/MATCHED.md) · [Simulation design](docs/SCALING32.md)
 
-## Repository layout
+## Team Information
 
-One repository for both platforms. The same vLLM fork, scheduler, trace and replay client run on a
-Google Cloud GPU VM and a TPU VM; only the model execution layer underneath differs.
+**Team 10**
 
-| Path | |
-|---|---|
-| `infra/` | create / use / delete VMs (`up.sh`, `ssh.sh`, `sync.sh`, `status.sh`, `down.sh`) and the scripts installed on them (`serve`, `save`, `fetch-src`) |
-| `bench/` | trace preparation, replay client, sweeps, results log, data provenance (imported from continuum_gpu with its history) |
-| `docker/` | notes on the base images |
+| Member | UNI | GitHub | Area |
+| --- | --- | --- | --- |
+| Edward Zhang | cz2874 | [@Edwardzzz-c](https://github.com/Edwardzzz-c) | Batch-aware policies, simulator and earlier scheduler experiments |
+| Nikolaos Balassis | nb3258 | [@niko284](https://github.com/niko284) | Unified scheduler, pin release, hardware campaign and scaling experiments |
+| Zoe Li | wl3019 | [@Zoeooeo](https://github.com/Zoeooeo) | A100 calibration, validation and Codex hardware measurements |
+| Radoslav Kolev | rtk2128 | [@Radyko](https://github.com/Radyko) | Continuum background and experimental setup presentation |
 
-The [unified campaign](docs/CAMPAIGN.md) uses upstream vLLM `7b77ed581` with
-[Team 10's scheduler](patches/team10.patch). Both FCFS and Continuum use this build.
-The [results index](results/rerun_status.csv) links each original configuration to its verified
-rerun, including the device and exact code revisions. Historical runs remain in `results/runs`.
+### Contribution Statements
 
-## Machines
+The areas above summarize project roles. Each member's own two-to-four-sentence statement is pending.
 
-`infra/up.sh <profile> [max-run-duration, default 4h]`; the VM deletes itself when the duration ends.
+- **Edward Zhang** — pending. [Earlier scheduler experiments](results/dashboard/recent_table.csv)
+- **Nikolaos Balassis** — pending. [Matched runs](docs/MATCHED.md) and [scaling](docs/SCALING32.md)
+- **Zoe Li** — pending. [A100 archive](docs/CAMPAIGN.md#a100-hardware)
+- **Radoslav Kolev** — pending. [Experiment setup](#2-model-and-setup)
 
-| Profile | Device | Machine | Image |
-|---|---|---|---|
-| `v5e` | TPU v5e-1 (16 GB) | flex-start queued resource, us-west4-a | `vllm/vllm-tpu:v0.33.0` |
-| `v6e` | TPU v6e-1 (32 GB) | flex-start queued resource, us-east5-a | `vllm/vllm-tpu:v0.33.0` |
-| `l4` | NVIDIA L4 (24 GB) | `g2-standard-8`, us-west4-a | `vllm/vllm-openai:v0.33.0` + fork |
-| `a100` | NVIDIA A100 (40 GB) | `a2-highgpu-1g`, us-west4-b | `vllm/vllm-openai:v0.33.0` + fork |
+## Submission Links
 
-VMs have internal IPs only, so each region needs Cloud NAT (and, for TPUs, Private Google Access on
-the `default` subnet). `up.sh l4` tries 13 L4 zones and skips regions without NAT. To add a region:
+| Item | Location |
+| --- | --- |
+| GitHub repository | [niko284/hpml-team10](https://github.com/niko284/hpml-team10) |
+| Experiment tracking | [Public dashboard](https://niko284.github.io/hpml-team10/) · [Static export](results/dashboard/) |
+| Final report | [Report PDF](deliverables/Team10_HPML_Final_Report.pdf) · [Supplement](docs/paper/supplement.pdf) · [LaTeX](docs/paper/) |
+| Final presentation | [Slides PDF](deliverables/Team10_HPML_Final_Presentation.pdf) · [Editable deck](docs/paper/Team10_HPML_Final_Presentation.pptx) |
 
-```bash
-R=us-central1   # example
-gcloud compute routers create team10-router-$R --network=default --region=$R --project hpml-project-514602
-gcloud compute routers nats create team10-nat --router=team10-router-$R --region=$R \
-  --auto-allocate-nat-external-ips --nat-all-subnet-ip-ranges --project hpml-project-514602
+## 1. Problem Statement
+
+We study inference for agents that alternate between language model requests and tool calls. The prompt grows over a session, so a returning agent can reuse the key-value (KV) cache from its previous turn. Pinning that cache occupies memory while the tool runs, and evicting it can force a new prefill alongside other requests. We measure how retention and release policies affect the time it takes each agent to finish its entire job.
+
+## 2. Model and Setup
+
+| Component | Configuration |
+| --- | --- |
+| Model | [Qwen3-4B](https://huggingface.co/Qwen/Qwen3-4B/tree/1cfa9a7208912126459214e8b04321603b3df60c), BF16, replayed output lengths |
+| Serving | vLLM upstream `7b77ed581` plus [Team 10's scheduler patch](patches/team10.patch), build `3f1bb0be1df12b821f086cd89e34bddd1382301a`. [Pinned GPU and TPU images](infra/common.sh) and [Colab packages](colab/constraints.txt) |
+| Hardware | Single NVIDIA L4 (24 GB), NVIDIA A100-SXM4 (40 GB), TPU v5e-1 (16 GB) or TPU v6e-1 (32 GB) per server |
+| Matched hardware workload | [48 SWE-bench sessions, 536 requests, 16 concurrent agents](docs/MATCHED.md). Session and gap seeds 0, TraceLab gaps capped at 60 s, 16,384-token context, 1,591 shared blocks of 32 tokens, full-input admission |
+| Other workloads | [A100 Codex hardware](results/a100_codex/) and [32K simulations](docs/SCALING32.md) on SWE-bench, GAIA and Codex. Earlier runs also include WildClaw and the RTX 5080 profile |
+| Simulator | [CPU replay](bench/scripts/sim/simulate.py) runs the scheduler with a fitted step-time model. Simulated values are predictions. The same prompt order and tool delays are reused within matched comparisons |
+
+### Trace sources
+
+| Source | Contents | License and provenance |
+| --- | --- | --- |
+| [LMCache Agentic Traces](https://huggingface.co/datasets/sammshen/lmcache-agentic-traces/tree/6e043b9e89865df3aec19fd5679286b683bfd70e) | 767 sessions across SWE-bench, GAIA and WildClaw | CC BY 4.0 · [Data checksums](bench/docs/DATA.md) |
+| [TraceLab v0.0.1](https://github.com/uw-syfi/TraceLab) | Tool durations sampled from the [derived gap model](bench/data/gap_models/tracelab_claude_v0.0.1.json) | CC BY 4.0 · [Preparation](bench/scripts/build_gap_model.py) |
+| [Inferact Codex SWE-bench Pro](https://huggingface.co/datasets/Inferact/codex_swebenchpro_traces/tree/0d52ae8c75738117be9e58c7071bd9a5b43ff78f) | 610 trials before filtering | MIT · [Trace conversion](bench/scripts/prepare_codex.py) |
+
+## 3. Baseline, Bottleneck and Optimizations
+
+**Baseline.** The request-level first-come, first-served scheduler uses LRU prefix caching. Its [mean job completion time](results/dashboard/hardware_means.csv) on the L4 was 526.8 s. The second comparison uses cost-based Continuum TTL as the reference, keeping job ordering fixed when comparing timers.
+
+**Bottleneck.** The shared KV budget was 50,912 tokens. [Live demand](results/studies/running.csv) averaged 2.67–3.29 times this budget across the matched hardware runs. Demand includes paused sessions whose prefixes may already have been evicted. The scheduler's running count at a tool return estimates batch size B and can include requests in prefill.
+
+| Hypothesis from the study | Change | Expected direction | Measurement |
+| --- | --- | --- | --- |
+| Returning agents can reuse a protected prefix | Continuum TTL and job-level ordering | Reduce mean JCT against LRU | [4.7–21.8% lower on four devices](results/dashboard/hardware_means.csv) |
+| Reloading a prefix can delay other decodes | Estimate B using the current count, moving average or distribution | Reduce mean JCT against Continuum TTL | [Within 2% of Continuum on hardware](results/dashboard/hardware_means.csv) |
+| A paused prefix can be released before interrupting a running request | Keep the timer and release pins first | Reduce preemptions | [61 to 27 across three v5e replays](results/dashboard/#throughput-and-memory) |
+| An allocation failure provides a new opportunity to decide which pin to release | Lazy Release scores residual tool time against reload cost | Reduce mean JCT under contention | [1.6–4.8% higher than Continuum at 16 agents on hardware](results/dashboard/hardware_means.csv) |
+
+The matched log keys `baseline`, `continuum` and `cost` mean LRU, fixed two-second TTL and cost-based Continuum TTL, respectively. `cost_release` is Lazy Release. The earlier `continuum-cost-release` ablation keeps the timer and releases pins before preempting.
+
+## 4. Results Summary
+
+**Headline result.** On [96 hardware replays](results/dashboard/#hardware) of the same SWE-bench workload, Continuum TTL reduced mean job completion time (JCT) by 4.7–21.8% relative to LRU.
+
+| Metric | LRU | Continuum TTL | Change | Evidence |
+| --- | ---: | ---: | ---: | --- |
+| L4 mean JCT | 526.8 s | 411.9 s | −21.8% | [L4 and TPU measurements](results/matched/measurements.csv) |
+| A100 mean JCT | 217.4 s | 195.5 s | −10.1% | [A100 measurements](results/matched/a100/measurements.csv) |
+| TPU v5e mean JCT | 172.5 s | 147.7 s | −14.3% | [L4 and TPU measurements](results/matched/measurements.csv) |
+| TPU v6e mean JCT | 105.1 s | 100.2 s | −4.7% | [L4 and TPU measurements](results/matched/measurements.csv) |
+| L4 throughput | 93.1 sessions/h | 113.4 sessions/h | +20.3 sessions/h | [Derived metrics](results/dashboard/hardware_means.csv) |
+| L4 cache hit rate | 60.1% | 84.4% | +24.3 percentage points | [Derived metrics](results/dashboard/hardware_means.csv) |
+
+**Measurement method.** The [replay client](bench/scripts/replay.py) sends a warm-up request, resets the prefix cache and samples server counters before timing. JCT is client wall time from the start of a session to its final response, including tool waits. The client awaits completion before collecting the final counters. Each cell averages three replay means from the same 48 sessions. Percentage changes use unrounded means. Throughput divides total sessions by combined wall time. The [study description](docs/MATCHED.md) identifies ten reused controls counted once each.
+
+![Hardware comparisons with LRU and Continuum TTL as separate references](results/dashboard/figures/hardware-gains.png)
+
+## 5. Repository Structure
+
+```text
+bench/                 Replay client, simulator, calibration, tests and trace converters
+colab/                 A100 notebook, runner and constraints
+configs/               Historical run settings and device timing profiles
+deliverables/          Report and presentation PDFs
+docs/                  Protocols, paper sources, supplement and editable slides
+infra/                 Cloud setup and pinned images
+patches/               Scheduler modifications and step logging
+results/matched/       72 cloud and 24 Colab hardware measurements
+results/studies/       Replay summaries, input signatures and provenance
+results/dashboard/     Static dashboard, derived metrics, figures and table fragments
+scripts/               Reproduction and report generation entry points
+src/                   Measurement validation and aggregation
+requirements.txt       Pinned analysis dependencies
+LICENSE                MIT for the team's original code
 ```
 
-How the fork gets onto each platform:
-- **TPU:** vLLM in the image is pure Python, installed editable at `/workspace/vllm`. `serve --dev`
-  mounts the fork over it.
-- **GPU:** vLLM ships compiled CUDA kernels next to its Python code, so the fork is installed into a
-  local image `team10/vllm-gpu`, editable, with `7b77ed5`'s prebuilt kernels
-  (`VLLM_USE_PRECOMPILED=1`). `v0.33.0` and `7b77ed5` pin the same torch and CUDA libraries.
-  `serve --dev` runs that image.
+## 6. How to Reproduce
 
-## How code reaches a VM
+### 6.1 Environment
 
-`up.sh` uploads archives of this repository's HEAD and the reproducibly patched vLLM revision to
-`gs://hpml-team10/src/<name>/<sha>.tar.gz`. The VM installs both under `/data/src` on boot.
-The startup scripts are sent separately as VM metadata. Use a clean checkout for reproduction.
-The build reads upstream Git objects from `../vllm` unless `VLLM_SRC` is set.
+[Section 6.6](#66-quickstart-headline-result) uses the Python standard library only. The following setup also supports regenerating figures. We tested the reporting tools on CPython 3.13.
 
 ```bash
-git clone --filter=blob:none --no-checkout https://github.com/vllm-project/vllm.git ../vllm
-source infra/common.sh
-unified_revision
+git clone https://github.com/niko284/hpml-team10.git
+cd hpml-team10
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
 ```
 
-## Workflow
+On Windows, activate with `.\.venv\Scripts\Activate.ps1`. Fresh accelerator runs require the [serving environment](docs/OPERATIONS.md) or the [A100 Colab environment](colab/README.md). The plotting environment alone does not install vLLM.
+
+### 6.2 Data
+
+All archived metrics needed for the quickstart are under `results/`. Fresh hardware runs need the original model and traces. On an initialized Team 10 VM, prepare the main trace with the pinned dataset revision.
 
 ```bash
-infra/up.sh v6e                      # or l4 / a100 / v5e
-infra/ssh.sh <you>-v6e               # setup is done when /data/ready exists
-
-# on the VM
 cd /data/src/hpml-team10
-bench/prepare_traces.sh              # once per bucket: builds /data/traces/qwen3/sessions.jsonl.gz
-serve --dev --run smoke Qwen3-4B --max-model-len 16384 --scheduling-policy continuum
-sudo docker exec vllm python3 /data/src/hpml-team10/bench/scripts/smoke_test.py   # another shell
-serve stop                           # graceful: writes Continuum's scheduler_timestamps
-bench/sweep.sh pilot "2 4 6" --num-sessions 16 --max-context 16384
-bench/profile.sh                     # recompute-cost curve (Prefill-Reload) on an idle server
-save                                 # uploads /data/results, /data/traces, the TPU compile cache
-
-# locally
-infra/down.sh
+bash bench/prepare_traces.sh
 ```
 
-Each server run gets `/data/results/runs/<name>/` (uploaded by `save` to `gs://hpml-team10/results`):
+For Codex, download `codex_swebenchpro.json` from the revision in Section 2. Run the converter in the tokenizer environment with the file path set in `CODEX_JSON`.
 
-| File | Contents |
-|---|---|
-| `run_info.json` | device, accelerator / GPU, image and digest, fork / base / repo commits, serve args |
-| `cache_config_info.txt` | the cache config the server chose (block size, number of KV blocks, ...) |
-| `server.log` | full server log (written by `serve stop`) |
-| `scheduler_timestamps` | per-agent arrival / pin / unpin / eviction timeline (on graceful stop) |
-| `replay/summary.json` | replay metrics plus manifest (trace sha256, gap model, block size, repo commit) |
-| `replay/{requests,sessions}.jsonl` | per-request / per-session raw data |
+```bash
+python -I bench/scripts/prepare_codex.py --data "$CODEX_JSON" \
+  --tokenizer Qwen/Qwen3-4B --out data/processed/qwen3/codex.jsonl.gz
+```
 
-## Keeping GPU and TPU comparable
+The repo excludes private per-turn logs, pretokenized conversations, Google Drive archives and model weights.
 
-Both run the same scheduler code (`vllm/v1/core/sched/scheduler.py` from the fork); only memory size
-and step timing should differ. Things that can still differ and should be pinned or recorded:
-- **Block size.** TPU picks its attention kernel's page size unless `--block-size` is given; GPU uses
-  16. Prefix-cache hits are counted in whole blocks. `replay.py` reads the server's block size for its
-  oracle; `cache_config_info.txt` records it.
-- **Batching settings.** Pass the same `--max-num-seqs`, `--max-num-batched-tokens` and async
-  scheduling setting on both.
-- **tpu-inference "continue decode"** (`--additional-config '{"enable_continue_decode": true}'`)
-  patches the scheduler to reserve extra KV blocks on TPU only. Leave it off.
+### 6.3 Baseline and Optimized Runs
 
-## Not yet verified (no VM has run this setup yet)
+Preview the L4 comparison without provisioning hardware. The planner skips previously verified slots, so a complete index returns an empty list.
 
-- GPU quota for A100 / L4 in the project, and that the GPU zones are in a region with Cloud NAT
-  (VMs have internal IPs only). Check with
-  `gcloud compute regions describe us-west4 --project hpml-project-514602 | grep -B1 -A1 -E "A100|L4"`
-  and `gcloud compute routers list --project hpml-project-514602`.
-- The GPU OS image family `ubuntu-accelerator-2404-amd64-with-nvidia-580`
-  (`gcloud compute images list --project ubuntu-os-accelerator-images --filter="family~nvidia"`).
-- That SIGINT stops vLLM gracefully in the container, so `scheduler_timestamps` is written.
-- That `bench/prepare_traces.sh` reproduces the RTX 5080 pilot trace (`facf97c7…`): the images use
-  transformers 5.x, the pilot used 4.56.2. If it differs, the new trace is the one to use for every
-  run from now on.
+```bash
+python bench/scripts/matched.py l4 --rounds 1 --policies baseline cost
+```
+
+For new runs follow the [calibration, fresh prefix and audit procedure](docs/MATCHED.md#shared-procedure), using a separate experiment index. The [Colab A100 notebook](colab/README.md) requires its private input bundle. The [simulation sweep](docs/SCALING32.md) requires patched CPU vLLM, device fits and prepared traces. The [archived device profiles](results/studies/settings.csv) describe a separate experiment.
+
+### 6.4 Evaluation
+
+```bash
+python scripts/rebuild.py
+```
+
+This checks workload alignment, recomputes matched hardware metrics and seed-paired gains, and regenerates the [interactive static dashboard](results/dashboard/index.html), [quantitative figures](results/dashboard/figures/) and [table fragments](results/dashboard/tables/). It uses archived measurements and launches no cloud resources.
+
+Run `python -m unittest discover -s bench/tests` for the campaign, calibration, replay and scaling tests. They use a local mock server and require `aiohttp`.
+
+### 6.5 Profiling
+
+The [step logging patch](patches/step_log.patch) records scheduling, forward execution and state updates for the timing fit. For a fresh calibration on a step-logging worker, set `device` to `l4`, `v5e` or `v6e` and `prefix` to a unique run name.
+
+```bash
+source /etc/team10.env
+export ACCELERATOR
+python3 bench/scripts/matched.py "$device" --calibrate "$prefix"
+```
+
+See [calibration procedure](docs/MATCHED.md#shared-procedure), [fit inputs](results/studies/calibration_16k.csv) and [prediction errors](results/dashboard/validation16.csv). The calibration uses different SWE-bench sessions from the timed hardware study.
+
+### 6.6 Quickstart: Headline Result
+
+Run this from the repo root with Python 3.10 or newer. It takes a few seconds on a CPU and requires no GPU, credentials, model download or network access.
+
+```bash
+python scripts/reproduce.py
+```
+
+The command checks all 96 workload records against the hardware index and prints the LRU and Continuum TTL means, relative reductions and throughput. It should report 51,456 requests and zero failures. This reproduces the aggregation from the archived experiments. No training checkpoint is needed.
+
+## 7. Experiment Tracking
+
+- [Interactive dashboard](https://niko284.github.io/hpml-team10/) and [static GitHub export](results/dashboard/) with hardware, validation, scaling and earlier scheduler views.
+- [Tagged hardware results](results/dashboard/hardware_means.csv) use `baseline` for LRU, `reference` for Continuum TTL and `variant` for the other policies.
+- [Run inventory](results/studies/repository_inventory.csv) preserves source paths, revisions and summary hashes. [Excluded records](results/dashboard/failed_records.csv) include replays reporting failed requests.
+- [Scaling results](results/dashboard/scaling_means.csv) give seed means, ranges and both comparison baselines. The [sweep](results/studies/scaling.csv) contains 3,960 CPU simulations. Hardware and simulation results are reported separately.
+
+## 8. Correctness, Trade-offs and Observations
+
+The [hardware protocol](docs/MATCHED.md) compares six greedy outputs against a same-device baseline before timing new policies, requiring exact token equality. The [workload checks](results/studies/workload_check.csv) record session order and a digest over the session, turn, input and output lengths, tool and gap. The fixed-length replay measures serving behavior. It does not measure SWE-bench task accuracy.
+
+- At 16 hardware agents the [mean running count at return](results/dashboard/hardware_means.csv) under Continuum TTL ranged from 4.36 to 6.02. The running count can include prefill.
+- In the [extended simulation](results/dashboard/#concurrency), raising the agent limit from 16 to 48 at a fixed 50,912 tokens changed the mean running count from 2.27 to 2.42. With 152,736 tokens at 48 agents it reached 9.31. These replays used different sessions and a larger context limit than the hardware study.
+- The [v5e pins-first control](results/dashboard/#throughput-and-memory) reduced preemptions by 55.7%. Mean JCT rose from 147.74 to 148.79 s while the average p90 fell from 277.25 to 268.36 s.
+- The [matched simulator validation](results/dashboard/#simulator-validation) gave 3.92% mean absolute percentage error over 32 hardware-policy pairs. The direction of small batch-aware TTL differences agreed in four of twelve comparisons. The largest simulated loads lack equivalent eight-policy hardware validation.
+
+![Three-by-three capacity and concurrency experiment on the A100 and v6e timing models](results/dashboard/figures/scaling-grid.png)
+
+## 9. AI Use Disclosure
+
+[FILL IN]
+
+## 10. License and Citation
+
+The [MIT License](LICENSE) covers Team 10’s original code. Third-party code, model weights and datasets retain their own terms. Section 2 links to the data sources.
+
+```bibtex
+@misc{team102026hpml,
+  title  = {Batch-Aware {KV} Cache Retention for {LLM} Agents},
+  author = {Zhang, Edward and Balassis, Nikolaos and Li, Zoe and Kolev, Radoslav},
+  year   = {2026},
+  note   = {HPML Fall 2026 Final Project, Columbia University},
+  url    = {https://github.com/niko284/hpml-team10}
+}
+```
+
+**Contact** — [Open a GitHub issue](https://github.com/niko284/hpml-team10/issues).

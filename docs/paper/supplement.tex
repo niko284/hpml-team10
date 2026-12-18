@@ -1,0 +1,833 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage[T1]{fontenc}
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+\usepackage{url}
+\newcommand{\methodref}[2]{\IfFileExists{figures/#1.pdf}{ (Fig.~\ref{#2})}{}}
+
+\begin{document}
+
+\title{Batch-Aware KV Cache Retention for LLM Agents\\Supplementary Measurements}
+\author{\IEEEauthorblockN{Edward Zhang, Nikolaos Balassis, Zoe Li and Radoslav Kolev}}
+\maketitle
+\section{Hardware controls}
+These measurements give the per-policy hardware values, separate
+controls for scheduling and retention, and the earlier 32K studies.
+They use different replay settings from the concurrency sweeps
+in the main paper. JCT is the time from the start of a session
+to the final response, including tool delays.
+\begin{figure*}[t]
+\centering
+\includegraphics[width=.96\textwidth]{figures/policy-jct.pdf}
+\caption{Mean JCT on hardware with 16 concurrent SWE-bench agents.
+Each bar averages three replays of the same 48 sessions.
+Whiskers show one sample standard deviation across replay means.
+Each device has its own time scale.}
+\label{fig:hardware}
+\end{figure*}
+
+\begin{table*}[!t]
+\centering
+\caption{Mean job completion time on hardware (s). Each SWE-bench entry averages three replays of 48 sessions at 16 agents.
+Each Codex entry reports one replay of 108 sessions at 27 agents. Bold marks the lowest observed mean in each row.}
+\label{tab:hardware}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular*}{.98\textwidth}{@{\extracolsep{\fill}}llrrrrrrrr@{}}
+\toprule
+Device & Workload & LRU & Always hold & Fixed TTL & Continuum TTL & Current $B$ & Moving avg. & Distribution & Lazy Release\\
+\midrule
+L4 & SWE-bench & 526.77 & 538.31 & 446.03 & 411.91 & 411.68 & \textbf{407.33} & 416.77 & 431.78\\
+A100 & SWE-bench & 217.35 & 328.78 & 200.48 & 195.47 & 198.96 & \textbf{195.35} & 196.01 & 200.80\\
+v5e & SWE-bench & 172.47 & 191.32 & 154.89 & 147.74 & 148.59 & \textbf{146.01} & 146.21 & 150.12\\
+v6e & SWE-bench & 105.13 & 127.45 & 102.25 & \textbf{100.19} & 100.66 & 101.38 & 100.36 & 101.95\\
+\midrule
+A100 & Codex & 634.36 & 386.79 & 376.92 & 374.66 & \textbf{368.62} & 374.66 & 374.70 & 386.81\\
+\bottomrule
+\end{tabular*}
+\end{table*}
+\begin{table}[!t]
+\centering
+\caption{Hardware controls on v5e with 16 SWE-bench agents.
+Each row averages three replays. Mean and P90 are in seconds.
+We compute P90 over 48 sessions within each replay.
+Preemptions are counts per replay.}
+\label{tab:release}
+\footnotesize
+\setlength{\tabcolsep}{2pt}
+\begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lrrrr@{}}
+\toprule
+Policy & Mean & P90 & Preemptions & Hit rate\\
+\midrule
+Continuum TTL & 147.74 & 277.25 & 20.3 & 82.4\%\\
+Release pins first & 148.79 & 268.36 & 9.0 & 82.4\%\\
+\midrule
+Pressure pricing & 151.02 & 282.91 & 8.0 & 80.4\%\\
+Zero TTL & 160.67 & 292.92 & 12.3 & 74.4\%\\
+Fixed TTL (0.5 s) & 154.81 & 281.46 & 14.7 & 78.4\%\\
+Pins with FCFS & 184.95 & 321.35 & 8.0 & 73.7\%\\
+\bottomrule
+\end{tabular*}
+\end{table}
+\begin{table}[!t]
+\centering
+\caption{Mean JCT in seconds for SWE-bench with recorded tool
+delays. Each entry comes from one hardware replay.}
+\label{tab:recorded}
+\footnotesize
+\begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}llrrr@{}}
+\toprule
+Device & Policy & 8 agents & 12 agents & 16 agents\\
+\midrule
+L4 & Fixed TTL & 212.2 & 306.8 & 382.9\\
+   & Continuum TTL & 206.9 & 311.5 & 379.0\\
+\midrule
+v5e & Fixed TTL & 73.3 & 106.8 & 135.2\\
+    & Continuum TTL & 71.4 & 103.1 & 132.8\\
+\bottomrule
+\end{tabular*}
+\end{table}
+Moving average yielded the lowest observed mean JCT on the
+L4, A100 and v5e (Fig.~\ref{fig:hardware}, Table~\ref{tab:hardware}). Relative to LRU,
+the reductions were 22.7\%, 10.1\% and 15.3\%, respectively.
+Most of that improvement was already present with Continuum
+TTL. Moving average reduced mean JCT by a further 1.1\% on the
+L4 and 1.2\% on v5e. On the A100, the two policies were nearly
+tied at 195.35 and 195.47\,s. The 0.12\,s difference was smaller
+than the sample standard deviation of the three Continuum TTL
+replay means (1.12\,s).
+
+On v6e, Continuum TTL had the lowest mean JCT at 100.19\,s,
+4.7\% below LRU and 0.17\,s below distribution. Because the
+batch-aware rules and Continuum TTL use different estimates of
+prefill cost, these comparisons cannot isolate the effect of
+predicting $B$.
+
+On SWE-bench, always hold had the longest mean JCT on all four devices despite
+reusing the most prompt tokens. On the A100, its hit rate was
+91.6\% versus 63.6\% for LRU. Preemptions rose from 11 to 60
+per replay and mean JCT rose 51.3\%, from 217.35 to 328.78\,s.
+Lazy Release came closer to Continuum TTL. Its mean JCT was
+4.8\% higher on the L4, 2.7\% higher on the A100, 1.6\% higher
+on v5e and 1.8\% higher on v6e.
+
+\subsection{Release order and retention controls}
+
+To isolate the effect of release order, we changed only the response
+to a failed block allocation under Continuum TTL on v5e
+(main paper, Methods). Both schedulers retained the same job
+order and set the TTL with $B=0$. We reused the three v5e
+Continuum TTL replays in Fig.~\ref{fig:hardware} as controls and
+ran the modified scheduler three more times with identical session
+order, request lengths, tool delays and KV capacity.
+
+The standard scheduler recorded 21, 20 and 20 preemptions.
+Releasing pins before preemption reduced this count to 9 per
+replay, a 55.7\% reduction overall (Table~\ref{tab:release}).
+Mean JCT increased by about a second, while the 90th percentile
+decreased by 8.9\,s. This rule keeps the original TTL.
+Lazy Release sets no TTL and scores pins when allocation or
+admission fails (main paper, Methods).
+
+We tested four more controls. Pressure pricing increases the
+holding cost when KV occupancy $u$ exceeds 80\%, multiplying it
+by $u/[4(1-u)]$ above that threshold. It reduced preemptions
+to eight but raised mean JCT to 151.02\,s. Zero TTL keeps job
+order without holding pins. The 0.5\,s rule shortens both the
+TTL and its cutoff. The last row combines two-second pinning
+with request-level FCFS. Zero TTL and pins with FCFS retain
+Continuum's choice of preemption victim.
+
+\subsection{Concurrency and recorded tool delays}
+
+We replayed the same 48 sessions with their recorded tool delays,
+without resampling or the 60\,s cap. Cache capacity remained at
+50,912 tokens. Continuum TTL yielded lower mean JCT than fixed
+TTL at all three concurrency levels on v5e and at two of the
+three on the L4 (Table~\ref{tab:recorded}). At 12 agents on the
+L4, the rounded means in the table differ by 4.7\,s in favor of
+fixed TTL.
+
+\subsection{Codex and GAIA on the A100}
+
+\textbf{Codex.}
+We replayed 108 Codex sessions (806 requests) once per policy
+on a 40\,GB Colab A100 with batch invariance disabled.
+We used 27 agents, recorded delays and a 32,768-token context
+limit. Automatic sizing gave 211,168 KV tokens in the first
+five runs. We set this capacity explicitly for the three
+batch-aware runs.
+
+\begin{table}[t]
+\centering
+\caption{GAIA with 56 concurrent agents on the A100 using the earlier
+scheduler. Mean and P90 come from one hardware replay per policy.
+Mean/LRU and Sim/LRU divide each policy's mean JCT by the LRU mean
+on hardware and in simulation, respectively. *One request failed. We exclude these partial replays from comparisons.}
+\label{tab:gaia56}
+\footnotesize
+\begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lrrrr@{}}
+\toprule
+Policy & Mean (s) & P90 (s) & Mean/LRU & Sim/LRU\\
+\midrule
+LRU & 786.4 & 1332.0 & 1.000 & 1.000\\
+Always hold* & 595.1 & 852.4 & --- & ---\\
+Fixed TTL (2 s)* & 824.8 & 1288.8 & --- & ---\\
+Lazy Release & 475.4 & 725.7 & 0.605 & 0.636\\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+We clipped negative entries in the A100 reload-cost table to
+zero. Continuum TTL used the $B=0$ column. The three
+batch-aware policies used the same table to estimate the cost
+at return. Moving average and distribution used a half-life of
+ten returns. Lazy Release used $\rho=7{,}400$ tokens/s.
+
+Current $B$ had the lowest mean JCT at 368.62\,s
+(Fig.~\ref{fig:codex}), 41.9\% below LRU and 1.6\% below
+Continuum TTL. Continuum TTL
+had the lowest 90th percentile at 511.63\,s, compared with
+513.65\,s for current $B$. With one replay per policy, we
+cannot estimate run-to-run variation.
+
+Always hold reduced mean JCT by 39.0\% relative to LRU on
+Codex (386.79 vs.\ 634.36\,s, Table~\ref{tab:hardware}). Its hit rate
+rose from 7.2\% to 82.0\%, even as preemptions rose from 15 to 76.
+The traces, delays, concurrency, cache size and GPU settings
+changed together. We cannot isolate the cause of the reversal
+relative to SWE-bench.
+
+Moving average and distribution differed by only 0.03\,s in mean
+JCT. Although their TTLs differed by more than 1\,ms at 244 of
+698 tool boundaries, the two policies reused the same number
+of cached tokens on each of the 806 requests.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=.99\columnwidth]{figures/policy-a100.pdf}
+\caption{Job completion time in seconds on the A100 with 27
+concurrent Codex agents. Bars show the mean over 108 sessions.
+Each row reports one hardware replay with recorded tool delays.}
+\label{fig:codex}
+\end{figure}
+
+\textbf{GAIA.}
+In a separate 32K experiment on the A100, we ran only LRU
+and fixed TTL on GAIA and SWE-bench. These four replays used
+sampled delays and a 71,776-token cache
+(Table~\ref{tab:paired}). With 15 concurrent GAIA agents, the
+two policies differed by 0.1\,s in mean JCT. We did not refit the
+A100 simulator for this scheduler revision.
+
+The 56-agent GAIA experiment used an earlier scheduler revision
+and a 207,840-token cache. Each policy ran once on 93 sessions
+with a 32,768-token context limit. We sampled TraceLab delays
+with seed zero and capped them at 60\,s. Lazy Release used
+$\kappa=2$ and $\rho=7{,}400$ tokens/s.
+
+Lazy Release had the lowest observed mean JCT, 39.5\% below
+LRU (Table~\ref{tab:gaia56}). Both LRU and Lazy Release completed all
+1,330 requests. Always hold and fixed TTL each had a failed
+request. Their partial means are shown for auditing only.
+Scheduler revision and KV capacity both changed between GAIA
+experiments, so we cannot isolate the effect of concurrency.
+
+\section{Calibration and earlier simulations}
+
+\subsection{Simulator accuracy}
+
+Figure~\ref{fig:hardware} reports measured JCT at a 16K context limit. For the original 32K sweeps, we calibrated and validated
+separate timing models for the L4 and v5e. On the A100 and
+v6e, we used the matched calibration to set hardware policy
+parameters. The new 16K comparison below checks all four profiles separately. The earlier 32K comparison described here covers the L4 and v5e.
+
+\textbf{Calibration.}
+We collected two step logs per device with seed one. Under LRU,
+we replayed 24 SWE-bench sessions at concurrency 6 on the L4 and
+30 at concurrency 5 on v5e. Under fixed TTL, we replayed 32 GAIA
+sessions at concurrency 12 on the L4 and 60 at concurrency 10 on
+v5e. The calibration traces contained 1,134 L4 requests and 1,721
+v5e requests. We froze the timing coefficients before validation.
+
+\textbf{Validation.}
+We replayed seed zero on hardware and in simulation, matching
+session order, tool delays, request lengths and KV capacity
+(Table~\ref{tab:paired}). Calibration and validation both used
+synchronous scheduling. We paired requests by session ID and turn
+number, yielding 16,986 pairs across 12 L4 runs and 5,427 across
+six v5e runs. We held out all validation timings. The input sets
+partially overlapped, with 23 of 32 L4 and 42 of 60 v5e GAIA
+calibration sessions also present in validation.
+
+For each paired replay, we divided the absolute difference between
+predicted and measured mean JCT by the measured mean. With equal
+weight per replay, the mean absolute percentage error was 1.55\%
+on the L4 and 1.53\% on v5e. The largest errors were 8.65\% and
+3.74\%, respectively.
+
+These error estimates apply to LRU, fixed TTL and always hold.
+We did not measure prediction error for the batch-aware policies
+or Lazy Release in this validation. On the L4, mean KV demand
+ranged from $0.47\times$ to $0.88\times$ the 162,048-token cache
+capacity. On v5e, the corresponding range was $1.70\times$ to
+$2.17\times$ the 48,640-token capacity. We therefore lack an estimate of L4
+prediction error under sustained memory pressure.
+
+\subsection{Policy comparisons in simulation}
+
+We ran 540 L4 and 344 v5e simulations in addition to validation.
+We varied concurrency,
+KV capacity, the cap on tool delays, TTL and release threshold.
+Within each column of Table~\ref{tab:results}, all policies used
+the same seed and sessions (614 for SWE-bench or 93 for GAIA).
+We applied device-specific padding, capped TraceLab delays at
+60\,s and evaluated both half-lives for moving average and
+distribution.
+
+For this sweep, we set cache capacity to 71,776 tokens on the L4
+and 47,408 on v5e. Lazy Release used $\kappa=2$ and prefill rates
+of 5,800 and 6,600 tokens/s, respectively. Relative to LRU, Lazy
+Release reduced simulated mean JCT by 26.6\% on the L4 with 14
+GAIA agents and by 2.0\% on v5e with 10 GAIA agents. The two configurations
+differ in both cache capacity and concurrency.
+
+In a separate L4 sweep, we replayed 64 SWE-bench sessions at
+seven agents with seed zero. With a 60\,s cap on tool delays,
+mean JCT fell from 2,143.9\,s under LRU to 1,704.0\,s with
+zero TTL and 1,597.2\,s with fixed TTL. The zero-TTL result
+shows that job ordering and victim selection can improve JCT
+even without pinning. With a 300\,s cap, the corresponding
+means were 2,025.8, 1,642.5 and 1,552.2\,s.
+
+Table~\ref{tab:codexsim} reports six policies on v5e with
+$\kappa=4$ for Lazy Release. On Codex with sampled delays,
+distribution had the lowest mean JCT at 12 agents. At 36
+agents, always hold finished 3.8\,s ahead of Lazy Release.
+Session count, concurrency and KV capacity increased together,
+so we compare policies within each row.
+
+\onecolumn
+\section*{Earlier simulator sweeps}
+\noindent\footnotesize
+The tables on this page use the earlier unified simulator fits. The first gives ratios within a workload.
+The second gives times in seconds for additional traces and enlarged cache budgets. The A100 and v6e
+scaling results appear separately at the end of the supplement.
+\begin{table}[!ht]
+\centering
+\caption{Simulated mean JCT. The LRU row gives seconds.
+Other rows give the ratio to LRU in the same column.
+Values below one indicate shorter completion times.}
+\label{tab:results}
+\footnotesize
+\setlength{\tabcolsep}{5pt}
+\begin{tabular*}{.97\textwidth}{@{\extracolsep{\fill}}lrrrrrrrr@{}}
+\toprule
+&\multicolumn{4}{c}{L4}&\multicolumn{4}{c}{TPU v5e}\\
+\cmidrule(lr){2-5}\cmidrule(lr){6-9}
+&\multicolumn{2}{c}{SWE-bench}&\multicolumn{2}{c}{GAIA}&\multicolumn{2}{c}{SWE-bench}&\multicolumn{2}{c}{GAIA}\\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-7}\cmidrule(lr){8-9}
+Concurrent agents & 5 & 7 & 10 & 14 & 3 & 5 & 6 & 10 \\
+\midrule
+LRU (s) & 1227.6 & 2260.1 & 628.7 & 921.8 & 345.2 & 529.9 & 194.8 & 254.8 \\
+Always hold & 0.786 & 0.609 & 1.084 & 1.009 & 0.992 & 0.908 & 1.062 & 1.160 \\
+Fixed TTL (2 s) & 0.869 & 0.748 & 0.927 & 0.880 & 0.991 & 0.926 & 0.996 & 0.971 \\
+Continuum TTL & 0.751 & 0.576 & 0.852 & 0.807 & 0.981 & 0.884 & 0.998 & 0.982 \\
+Current $B$ & 0.743 & 0.568 & 0.838 & 0.845 & 0.979 & 0.886 & 1.010 & 0.977 \\
+Moving average ($h=10$) & 0.743 & 0.568 & 0.847 & 0.797 & 0.980 & 0.891 & 0.997 & 0.956 \\
+Moving average ($h=100$) & 0.745 & 0.570 & 0.885 & 0.775 & 0.980 & 0.889 & 1.001 & 0.966 \\
+Distribution ($h=10$) & 0.742 & 0.568 & 0.847 & 0.829 & 0.980 & 0.886 & 0.998 & 0.987 \\
+Distribution ($h=100$) & 0.744 & 0.569 & 0.853 & 0.815 & 0.980 & 0.891 & 1.000 & 0.971 \\
+Lazy Release & 0.754 & 0.581 & 0.821 & 0.734 & 0.982 & 0.890 & 0.994 & 0.980 \\
+\bottomrule
+\end{tabular*}
+\end{table}
+\begin{table}[!ht]
+\centering
+\caption{Additional v5e simulations, mean JCT (s). Distribution uses $h=10$ and Lazy Release uses $\kappa=4$.
+R denotes recorded delays and S denotes sampled delays. Compare policies within rows.
+Bold indicates the lowest mean at the displayed precision.}
+\label{tab:codexsim}
+\footnotesize
+\setlength{\tabcolsep}{2pt}
+\begin{tabular*}{.97\textwidth}{@{\extracolsep{\fill}}lcrrrrrrrrr@{}}
+\toprule
+Workload & Delays & Sessions & Agents & KV tokens & LRU & Always hold & Fixed TTL & Continuum TTL & Distribution & Lazy Release\\
+\midrule
+Codex & S & 64 & 12 & 142,224 & 415.2 & 368.1 & 361.3 & 331.2 & \textbf{324.0} & 363.8\\
+Codex & S & 190 & 36 & 426,672 & 1097.0 & \textbf{762.8} & 927.5 & 806.1 & 782.4 & 766.6\\
+GAIA & S & 93 & 30 & 142,224 & 444.9 & 487.2 & 420.0 & 404.4 & \textbf{362.5} & 367.5\\
+SWE-bench & S & 64 & 15 & 142,224 & 1010.2 & 711.6 & 804.0 & 693.1 & \textbf{647.2} & 660.8\\
+SWE-bench & S & 200 & 45 & 426,672 & 2875.3 & \textbf{1572.0} & 2130.1 & 1699.2 & 1615.7 & 1586.2\\
+\midrule
+Codex & R & 64 & 3 & 47,408 & 182.9 & \textbf{162.0} & 163.6 & 163.3 & 163.5 & \textbf{162.0}\\
+Codex & R & 64 & 4 & 47,408 & 248.0 & \textbf{215.1} & 217.1 & 218.9 & 218.0 & \textbf{215.1}\\
+Codex & S & 64 & 3 & 47,408 & 183.6 & 179.3 & 180.3 & 181.7 & 178.8 & \textbf{178.1}\\
+Codex & S & 64 & 4 & 47,408 & 244.7 & 230.7 & 232.3 & 227.3 & \textbf{226.7} & 231.7\\
+WildClaw & S & 8 & 4 & 47,408 & 246.9 & 254.4 & 242.8 & \textbf{242.7} & 244.5 & 250.9\\
+WildClaw & S & 8 & 8 & 47,408 & \textbf{245.5} & 264.8 & 255.3 & 247.2 & 247.4 & 248.4\\
+\bottomrule
+\end{tabular*}
+\end{table}
+\noindent\textbf{Scope.}
+The first table uses the full 614 SWE-bench or 93 GAIA sessions with one seed.
+The rows below it vary the number of sessions, the tool delays or the available KV space.
+The larger capacities are hypothetical v5e configurations and do not indicate measured device memory.
+
+\medskip
+\noindent\textbf{Sensitivity to input admission.}
+The following comparisons use the same v5e device model family and the distribution estimator.
+The first three rows test a budget of 142,224 KV tokens and the last two test 426,672 tokens.
+Within each panel, only the admission check changes between markers on a row.
+The sequence limit and timing and reload-cost fits differ across panels.
+
+\begin{figure}[!ht]
+\centering
+\includegraphics[width=.89\textwidth]{figures/admission-sensitivity.pdf}
+\caption{Five single-seed workload and load settings. First-chunk admission increased the relative gain
+over Continuum in all ten paired comparisons. The numbers after workload names are agent limits.
+The absolute times for 45 SWE-bench agents appear in the admission sensitivity table.}
+\end{figure}
+\clearpage
+
+\section*{Appendix\quad Additional measurements and run coverage}
+\footnotesize
+\setlength{\intextsep}{6pt}
+\renewcommand{\arraystretch}{0.91}
+\noindent\textbf{Hardware.}
+The unified archive contains 212 distinct replays (79 L4, 38 A100, 71 v5e and 24 v6e).
+Table~\ref{tab:hardware} covers 104, counting each of the ten reused controls once.
+The remaining 108 comprise 15 v5e ablations, 12 recorded-delay comparisons,
+22 hardware runs in Table~\ref{tab:paired}, 47 pilots and controls in Table~\ref{tab:extra},
+six 32K calibration runs and six L4 setup checks.
+The earlier 56-agent GAIA results in Table~\ref{tab:gaia56} and eight 16K calibration runs are separate.
+
+\begin{table}[!ht]
+\centering
+\caption{Mean JCT (s) with a 32K context limit. L4 and v5e rows pair hardware with simulation.
+The A100 rows report hardware checks with LRU and fixed TTL only. Dashes apply only to these inputs.
+Table~\ref{tab:hardware} reports all eight policies on the A100.}
+\label{tab:paired}
+\footnotesize
+\begin{tabular*}{.97\textwidth}{@{\extracolsep{\fill}}llrrrrrrrr@{}}
+\toprule
+& & & & \multicolumn{2}{c}{LRU} & \multicolumn{2}{c}{Fixed TTL (2 s)} & \multicolumn{2}{c}{Always hold}\\
+\cmidrule(lr){5-6}\cmidrule(lr){7-8}\cmidrule(lr){9-10}
+Device & Workload & Sessions & Agents & Hardware & Simulation & Hardware & Simulation & Hardware & Simulation\\
+\midrule
+L4 & SWE-bench & 64 & 5 & 664.0 & 665.6 & 669.3 & 665.7 & 665.2 & 665.7\\
+L4 & SWE-bench & 64 & 7 & 718.9 & 725.6 & 716.9 & 724.7 & 717.1 & 722.7\\
+L4 & GAIA & 64 & 10 & 383.1 & 381.7 & 383.1 & 381.5 & 382.5 & 381.1\\
+L4 & GAIA & 64 & 14 & 456.3 & 439.5 & 446.8 & 440.3 & 479.5 & 438.0\\
+\midrule
+TPU v5e & SWE-bench & 30 & 5 & 503.6 & 513.5 & 478.2 & 480.9 & 471.5 & 453.9\\
+TPU v5e & GAIA & 60 & 10 & 241.9 & 242.0 & 239.0 & 241.9 & 278.3 & 282.9\\
+\midrule
+A100 & SWE-bench & 42 & 7 & 360.1 & --- & 339.6 & --- & --- & ---\\
+A100 & GAIA & 64 & 15 & 218.6 & --- & 218.5 & --- & --- & ---\\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+\begin{table}[!ht]
+\centering
+\caption{Additional SWE-bench hardware measurements. Values are mean JCT (s) in the order of the agent counts.
+Each value comes from one replay except the last row, which averages two. Each dash marks a missing entry in that group.}
+\label{tab:extra}
+\footnotesize
+\setlength{\tabcolsep}{2pt}
+\begin{tabular*}{.97\textwidth}{@{\extracolsep{\fill}}llrrcrrrr@{}}
+\toprule
+Device & Delays & Sessions & KV tokens & Agents & LRU & Fixed TTL (2 s) & Continuum TTL & Zero TTL\\
+\midrule
+L4 & Recorded & 16 & 35,888 & 2 / 4 / 6 & 133.4 / 179.4 / 285.1 & 133.4 / 173.5 / 252.1 & --- & ---\\
+L4 & Recorded & 16 & 50,912 & 2 / 4 / 6 & 131.2 / 149.5 / 182.2 & 131.3 / 149.5 / 183.5 & --- & ---\\
+v5e & Recorded & 16 & 50,912 & 2 / 4 / 6 & 45.6 / 53.5 / 61.7 & 45.6 / 53.4 / 61.3 & --- & ---\\
+L4 & Recorded & 48 & 50,912 & 8 / 12 / 16 & 223.0 / 366.7 / 476.5 & 208.0 / 310.0 / 382.6 & --- & ---\\
+v5e & Recorded & 48 & 50,912 & 8 / 12 / 16 & 81.1 / 130.5 / 170.0 & 73.3 / 106.8 / 134.8 & --- & ---\\
+\midrule
+L4 & Sampled & 48 & 50,912 & 12 & 368.5 & 313.2 & 292.0 & ---\\
+L4 & Sampled & 48 & 50,912 & 16 & 474.6 & 405.2 & --- & ---\\
+v5e & Sampled & 48 & 50,912 & 12 / 16 & 127.2 / 173.4 & 123.0 / 155.1 & 121.2 / 147.7 & ---\\
+\midrule
+L4 & Sampled & 48 & 50,912 & 16 & 475.2 & --- & 364.2 & 422.2\\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+\noindent We disabled batch invariance for the sampled-delay L4 controls in Table~\ref{tab:extra}.
+The 16-agent Continuum TTL replay with batch invariance on contributes to Table~\ref{tab:hardware} only.
+The v5e repeatability runs supply the LRU, fixed TTL and Continuum TTL controls in Table~\ref{tab:hardware}.
+The six setup checks used two to four sessions.
+Separate v5e profiling covered 63 cold and 31 warm prefill measurements and two sets of 575 request-batch trials.
+We excluded these probes from the timing fit.
+The two 32K calibration runs per device used LRU on SWE-bench and fixed TTL on GAIA.
+The A100 step logs at seven and 15 agents were separate from the matched 16K calibration.
+
+
+
+\noindent\textbf{Simulation.}
+The 884 indexed unified sweep runs comprise 248 initial TTL and release-threshold trials, 96 full-workload policy runs,
+192 tool-delay cap trials, 168 load trials, 96 zero-TTL controls, 66 runs in Table~\ref{tab:codexsim}
+and 18 additional baseline comparisons. The 18 paired simulations in Table~\ref{tab:paired} use the measured cache sizes
+and are separate from these sweeps. The accompanying CSV files report each replay, including its configuration, request counts,
+mean and P90 JCT, cache hit rate and preemptions.
+
+
+
+\clearpage
+\section*{Checks against hardware and simulation controls}
+\noindent\footnotesize
+\textbf{Matched workload.} The 16K check uses one simulation per device and policy with the hardware session order, lengths
+and delays. Each of the 40 replays completed 536 requests, with 488 tool returns. The request signatures agreed with the
+hardware input. The simulator uses synchronous scheduling and fitted step times. The simulator does not reproduce every source of hardware scheduling and timing variation. Repeating a deterministic simulation would add no independent observations.
+
+\begin{table}[!ht]
+\centering
+\caption{Simulated mean JCT at the hardware operating point (s). The first eight columns correspond to the hardware study.
+The final two give additional controls. Error is the mean absolute percentage error across the first eight policies against the hardware means.}
+\setlength{\tabcolsep}{2pt}\footnotesize
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lrrrrrrrrrrr@{}}
+\toprule
+Device & LRU & Always & Fixed & Continuum & Current & Moving & Distribution & Lazy & Table & Pins & Error\\
+ & & hold & 2 s & TTL & $B$ & average & & Release & $B=0$ & first & (\%)\\
+\midrule
+L4 & 543.9 & 557.3 & 452.7 & 427.0 & 427.5 & 422.8 & 415.5 & 439.9 & 431.9 & 422.5 & 2.72\\
+A100 & 223.2 & 333.7 & 203.3 & 201.7 & 200.3 & 201.4 & 201.3 & 204.0 & 200.7 & 205.7 & 2.10\\
+v5e & 183.6 & 208.2 & 165.0 & 157.5 & 157.3 & 157.0 & 156.1 & 161.1 & 158.5 & 158.0 & 6.99\\
+v6e & 109.1 & 137.6 & 105.4 & 104.3 & 104.0 & 104.0 & 104.1 & 104.4 & 104.6 & 103.8 & 3.88\\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+\begin{figure}[!ht]
+\centering
+\includegraphics[width=.85\textwidth]{figures/validation-pins.pdf}
+\caption{(a) Signed error in mean JCT on the separate 32K L4 and v5e checks. Positive values indicate overprediction.
+(b) Changes after enabling pins first in the device-specific study. Each point pairs a policy with the same-seed
+Continuum TTL reference. Points to the left of zero have fewer preemptions.}
+\end{figure}
+
+\noindent\textbf{Release scores.}
+The simple Lazy Release denominator is $(1+B)L/\rho$. We examined three alternatives in the earlier simulator.
+Table substitutes the measured $f(L,B)$ at allocation failure. Queue adds the estimated queueing penalty to the simple denominator.
+The combined variant uses the table and adds the queueing term. We fixed $\kappa=2$ except in the final column, which uses the measured table at $\kappa=4$.
+
+\begin{figure}[!ht]
+\centering
+\includegraphics[width=.90\textwidth]{figures/scoring.pdf}
+\caption{Mean JCT reduction relative to the simple Lazy Release score at $\kappa=2$. Positive values favor the variant.
+Numbers beside traces are agent limits. The A100 uses seeds 0, 2 and 3. The RTX 5080 uses held-out seeds 4 and 5.}
+\end{figure}
+
+\noindent The 272 RTX 5080 profile replays include the threshold sweep and held-out checks.
+On the A100, the additional score variants contributed 96 replays across eight workload and concurrency settings.
+The table alone shortened mean JCT by 1.2\% for 18 Codex agents with sampled delays but lengthened it by 1.8\%
+at 27 agents. Adding queue delay to the table cost increased mean JCT by 35.9\% on GAIA at 56 agents.
+
+\clearpage
+\section*{Comparability and archive coverage}
+\noindent\footnotesize
+\textbf{Admission settings.}
+We compared two fit checks. Full input requires space for all uncached input tokens before prefill starts.
+First chunk checks only the initial prefill allocation. In the 45-agent replay, the simulation uses 200 SWE-bench
+sessions, 5,866 requests and 426,672 KV tokens. This cache is an extrapolation of a v5e timing model.
+The 16-agent control uses 48 SWE-bench sessions, 536 requests and 50,912 tokens.
+These are single-seed comparisons.
+
+\begin{table}[!ht]
+\caption{SWE-bench admission sensitivity. Each pair holds the fit and sequence limit fixed. JCT is in seconds.
+Gain compares distribution with Continuum TTL. The final two columns count preemptions.}
+\centering\footnotesize\setlength{\tabcolsep}{2pt}
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}rllrlrrrrr@{}}
+\toprule
+Agents & Scheduler & Fit & Seq. & Check & TTL & Dist. & Gain (\%) & TTL preempt. & Dist. preempt.\\
+\midrule
+45 & unified & unified & 64 & full input & 1,699.2 & 1,615.7 & 4.9 & 110 & 172\\
+45 & unified & unified & 64 & first chunk & 2,067.4 & 1,782.4 & 13.8 & 1837 & 1623\\
+\addlinespace[2pt]
+45 & unified & original & 256 & full input & 2,154.9 & 2,005.8 & 6.9 & 158 & 199\\
+45 & unified & original & 256 & first chunk & 2,739.7 & 2,277.6 & 16.9 & 1710 & 1529\\
+\addlinespace[2pt]
+45 & original & original & 256 & first chunk & 2,733.4 & 2,257.8 & 17.4 & 1687 & 1523\\
+\addlinespace[2pt]
+16 & unified & unified & 256 & full input & 157.5 & 156.1 & 0.9 & 21 & 21\\
+16 & unified & unified & 256 & first chunk & 165.3 & 163.3 & 1.2 & 153 & 155\\
+\bottomrule\end{tabular*}\end{table}
+
+\noindent\textbf{Reading the control.}
+Using the original fit and a 256-sequence limit, the unified scheduler with first-chunk admission gives a 16.9\% gain.
+The earlier implementation gives 17.4\%. With full-input admission the unified gain is 6.9\%. At 16 agents
+the gain changes by only 0.3 percentage points, even though the number of preemptions also changes.
+The 45-agent result therefore describes one operating point.
+
+\medskip
+\noindent\textbf{What the two repositories contain.}
+We indexed each replay summary by source, path and digest. The two repositories sometimes contain the same
+workload under different schedulers. We never pool them to increase the sample size.
+The 1,182 tracked summaries in hpml-team10 include 884 earlier simulations, calibration and validation records,
+timed runs and older copies. The 250 additional local summaries include backups and smoke tests.
+Another 29 Colab records cover 24 SWE-bench runs, three Codex runs and two calibration traces.
+The inventory identifies ten records reporting one or more failed requests. Partial records are diagnostic only.
+
+\medskip
+\noindent The continuum\_gpu inventory contains 2,244 simulation records, 43 hardware records and six setup checks,
+including the four GAIA records from the separate A100 branch. The earlier Codex A100 hardware series and
+the unified series use different serving settings and each has its own reference. The table below reports their
+completed replays separately.
+
+\begin{table}[!ht]
+\centering
+\caption{A100 hardware with 27 Codex agents and recorded tool delays. Mean JCT (s), one replay per available policy.
+The archived earlier series omits batch-aware TTLs for this workload.}
+\footnotesize\setlength{\tabcolsep}{2pt}
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lrrrrrrrrr@{}}
+\toprule
+Scheduler & KV tokens & LRU & Always & Fixed & Continuum & Current & Moving & Distribution & Lazy\\
+ & & & hold & 2 s & TTL & $B$ & average & & Release\\
+\midrule
+Earlier & 207,840 & 889.5 & 489.9 & 482.5 & 502.5 & --- & --- & --- & 485.7\\
+Unified & 211,168 & 634.4 & 386.8 & 376.9 & 374.7 & 368.6 & 374.7 & 374.7 & 386.8\\
+\bottomrule\end{tabular*}\end{table}
+\noindent\textbf{Scope of the scaling data.}
+The complete sweep follows on three pages. It contains 111 short and 54 extended configurations.
+The 405 device-specific simulations cover 15 profiles with nine policies at three seeds. The 54 A100 capacity replays
+include 27 repeats of settings already in that study. Repeats checked reproducibility. They have no extra weight.
+The 40 matched 16K simulations use separate settings and inputs.
+
+\medskip
+\noindent\textbf{Scope of the evidence.}
+The archive contains replay-level metrics and provenance, with diagnostic records labeled separately.
+The 16K calibration sets and the timed SWE-bench hardware workload were disjoint. Across simulator seeds, the sampled session
+sets can overlap. All comparisons use paired workload inputs within a seed. Reported variability describes
+the chosen seeds or repeated executions of one workload.
+\clearpage
+\section*{Concurrency sweep\quad 48 sessions per trace on the L4 and A100}
+\begin{table}[!ht]
+\centering
+\caption{Simulated mean JCT (s) over seeds 0, 2 and 3. Bold marks the lowest unrounded mean. $N$ is the agent limit, $K$ is the shared KV capacity in tokens and $\bar B$ is the mean running count at return under Continuum TTL.}
+\footnotesize\setlength{\tabcolsep}{2pt}\renewcommand{\arraystretch}{0.86}
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}llrrrrrrrrrrr@{}}
+\toprule
+Device & Trace & $N$ & $K$ & $\bar B$ & LRU & Continuum & Table & Current & Moving & Distribution & Lazy & Pins\\
+ & & & & & & TTL & $B=0$ & $B$ & average & & Release & first\\
+\midrule
+L4 & SWE & 8 & 50,912 & 1.97 & 2658.5 & 1993.2 & 1925.0 & 1942.6 & \textbf{1917.1} & 1933.7 & 1945.4 & 1984.5\\
+L4 & SWE & 12 & 38,176 & 1.57 & 4927.1 & 4029.8 & 4026.6 & 4025.1 & 4020.8 & 4023.4 & 4047.6 & \textbf{4016.2}\\
+L4 & SWE & 12 & 50,912 & 2.16 & 3842.7 & 2844.2 & \textbf{2758.3} & 2804.7 & 2793.2 & 2803.9 & 2811.1 & 2862.4\\
+L4 & SWE & 12 & 76,384 & 3.65 & 3058.6 & 2020.6 & 1952.5 & 1940.2 & \textbf{1938.9} & 1943.6 & 1970.5 & 2020.4\\
+L4 & SWE & 16 & 38,176 & 1.57 & 6386.1 & 5185.7 & 5138.3 & \textbf{5112.4} & 5129.7 & 5128.6 & 5173.9 & 5113.2\\
+L4 & SWE & 16 & 50,912 & 2.26 & 5001.7 & 3618.1 & 3570.3 & 3577.6 & \textbf{3532.5} & 3571.3 & 3587.7 & 3678.5\\
+L4 & SWE & 16 & 76,384 & 3.72 & 3977.3 & 2580.9 & 2504.5 & 2498.3 & 2502.1 & \textbf{2472.7} & 2553.0 & 2587.6\\
+L4 & SWE & 24 & 38,176 & 1.55 & 9161.5 & 7047.5 & 7045.0 & 6972.7 & 6954.8 & \textbf{6952.1} & 7050.3 & 7110.5\\
+L4 & SWE & 24 & 50,912 & 2.11 & 7137.7 & 5020.2 & \textbf{4821.8} & 4878.1 & 4866.8 & 4934.4 & 4833.4 & 4991.1\\
+L4 & SWE & 24 & 76,384 & 3.84 & 5714.6 & 3566.5 & \textbf{3437.5} & 3459.5 & 3497.2 & 3486.2 & 3491.9 & 3574.2\\
+\addlinespace[3pt]
+L4 & GAIA & 8 & 50,912 & 3.12 & 527.1 & 490.3 & 487.0 & 495.0 & 489.3 & 485.3 & \textbf{484.2} & 489.1\\
+L4 & GAIA & 12 & 38,176 & 2.66 & 966.1 & 911.2 & 898.8 & 910.3 & 898.1 & 912.6 & \textbf{866.8} & 887.4\\
+L4 & GAIA & 12 & 50,912 & 3.58 & 791.3 & 698.4 & 691.0 & 705.9 & 700.2 & 701.5 & \textbf{683.1} & 698.5\\
+L4 & GAIA & 12 & 76,384 & 5.31 & 623.2 & 541.8 & 541.6 & 515.5 & 512.0 & \textbf{511.8} & 512.0 & 541.3\\
+L4 & GAIA & 16 & 38,176 & 2.83 & 1262.4 & 1153.7 & 1150.4 & 1167.6 & 1147.5 & 1177.1 & \textbf{1107.3} & 1137.3\\
+L4 & GAIA & 16 & 50,912 & 3.87 & 1012.5 & 884.8 & 892.0 & 909.6 & 890.8 & 892.6 & \textbf{864.6} & 887.1\\
+L4 & GAIA & 16 & 76,384 & 5.59 & 831.5 & 679.4 & 679.7 & 661.7 & 670.7 & 670.0 & \textbf{660.7} & 688.8\\
+L4 & GAIA & 24 & 38,176 & 3.14 & 1751.9 & 1637.0 & 1592.9 & 1653.9 & 1619.6 & 1633.4 & \textbf{1544.4} & 1641.0\\
+L4 & GAIA & 24 & 50,912 & 3.90 & 1443.5 & 1254.9 & 1261.2 & 1265.6 & 1232.8 & 1240.0 & \textbf{1180.0} & 1291.0\\
+L4 & GAIA & 24 & 76,384 & 5.97 & 1197.9 & 940.3 & 952.8 & \textbf{907.2} & 949.4 & 939.2 & 924.5 & 929.8\\
+\addlinespace[3pt]
+L4 & Codex & 8 & 50,912 & 1.31 & 1393.8 & 1185.8 & 1197.9 & 1196.6 & 1193.2 & 1188.0 & 1197.5 & \textbf{1184.6}\\
+L4 & Codex & 12 & 38,176 & 1.09 & 2402.8 & 2134.7 & 2139.6 & 2134.4 & 2133.1 & 2133.1 & 2135.7 & \textbf{2133.1}\\
+L4 & Codex & 12 & 50,912 & 1.31 & 2056.5 & 1727.9 & 1710.0 & \textbf{1706.1} & 1713.1 & 1717.0 & 1713.4 & 1725.0\\
+L4 & Codex & 12 & 76,384 & 2.05 & 1496.0 & 1219.5 & 1191.9 & 1190.6 & \textbf{1185.9} & 1187.4 & 1214.8 & 1205.1\\
+L4 & Codex & 16 & 38,176 & 1.10 & 3119.9 & 2733.2 & 2731.7 & 2723.1 & 2727.9 & \textbf{2722.9} & 2743.5 & 2734.1\\
+L4 & Codex & 16 & 50,912 & 1.32 & 2647.5 & 2203.7 & \textbf{2173.4} & 2195.6 & 2180.4 & 2191.1 & 2198.5 & 2191.6\\
+L4 & Codex & 16 & 76,384 & 2.08 & 1948.1 & 1526.2 & 1539.2 & 1554.5 & \textbf{1517.7} & 1525.8 & 1537.7 & 1533.2\\
+L4 & Codex & 24 & 38,176 & 1.10 & 4421.9 & 3677.5 & 3660.8 & 3652.9 & 3652.6 & \textbf{3652.2} & 3666.3 & 3678.3\\
+L4 & Codex & 24 & 50,912 & 1.30 & 3757.2 & \textbf{2914.8} & 2935.4 & 2961.7 & 2950.5 & 2979.4 & 2921.1 & 2925.5\\
+L4 & Codex & 24 & 76,384 & 2.07 & 2757.2 & \textbf{2038.0} & 2038.5 & 2103.2 & 2058.4 & 2040.3 & 2071.0 & 2052.4\\
+\addlinespace[3pt]
+A100 & SWE & 8 & 50,912 & 1.94 & 1154.6 & 1045.9 & 1033.4 & \textbf{1029.3} & 1033.4 & 1056.8 & 1042.4 & 1039.4\\
+A100 & SWE & 12 & 38,176 & 1.60 & 2421.2 & 2187.7 & 2198.4 & 2195.5 & 2199.1 & \textbf{2186.6} & 2202.4 & 2199.3\\
+A100 & SWE & 12 & 50,912 & 2.13 & 1680.2 & 1492.8 & 1513.7 & 1499.2 & \textbf{1477.7} & 1508.8 & 1518.7 & 1508.1\\
+A100 & SWE & 12 & 76,384 & 3.55 & 1149.9 & 954.9 & 953.0 & 949.6 & \textbf{944.3} & 946.1 & 970.0 & 960.7\\
+A100 & SWE & 16 & 38,176 & 1.64 & 3176.6 & 2799.2 & \textbf{2771.6} & 2784.1 & 2784.7 & 2779.5 & 2817.1 & 2790.0\\
+A100 & SWE & 16 & 50,912 & 2.19 & 2191.3 & 1955.4 & \textbf{1894.9} & 1912.9 & 1907.9 & 1911.8 & 1915.9 & 1931.9\\
+A100 & SWE & 16 & 76,384 & 3.72 & 1493.2 & 1229.6 & 1228.5 & 1222.3 & \textbf{1207.0} & 1214.2 & 1238.0 & 1234.5\\
+A100 & SWE & 24 & 38,176 & 1.72 & 4501.0 & 3838.2 & 3833.9 & \textbf{3816.6} & 3816.8 & 3840.1 & 3845.4 & 3892.1\\
+A100 & SWE & 24 & 50,912 & 2.36 & 3127.4 & 2657.5 & 2657.5 & 2669.7 & \textbf{2633.5} & 2657.3 & 2640.8 & 2648.9\\
+A100 & SWE & 24 & 76,384 & 3.98 & 2150.5 & 1696.5 & \textbf{1692.9} & 1717.3 & 1719.3 & 1709.3 & 1715.5 & 1730.5\\
+\addlinespace[3pt]
+A100 & GAIA & 8 & 50,912 & 2.65 & 275.3 & 271.4 & 275.6 & 272.7 & 273.3 & 271.0 & 274.9 & \textbf{270.6}\\
+A100 & GAIA & 12 & 38,176 & 2.56 & 463.0 & 483.8 & 480.9 & 486.4 & 501.9 & 516.5 & \textbf{451.2} & 493.7\\
+A100 & GAIA & 12 & 50,912 & 3.54 & 349.4 & 347.0 & 350.8 & 359.9 & 361.4 & 362.8 & \textbf{346.4} & 347.8\\
+A100 & GAIA & 12 & 76,384 & 4.41 & 272.2 & 270.4 & 269.3 & \textbf{269.0} & 271.6 & 271.3 & 271.0 & 270.4\\
+A100 & GAIA & 16 & 38,176 & 2.65 & 582.9 & 638.7 & 651.7 & 645.1 & 639.6 & 633.0 & \textbf{567.1} & 649.6\\
+A100 & GAIA & 16 & 50,912 & 3.75 & \textbf{433.0} & 449.5 & 457.0 & 467.7 & 465.0 & 465.7 & 436.0 & 449.7\\
+A100 & GAIA & 16 & 76,384 & 5.47 & 326.1 & 317.5 & \textbf{317.2} & 324.0 & 319.3 & 320.1 & 319.5 & 317.3\\
+A100 & GAIA & 24 & 38,176 & 2.76 & 836.0 & 914.5 & 901.2 & 915.7 & 928.1 & 922.8 & \textbf{791.8} & 919.2\\
+A100 & GAIA & 24 & 50,912 & 3.66 & 614.5 & 669.8 & 663.1 & 669.0 & 685.6 & 670.6 & \textbf{582.3} & 664.1\\
+A100 & GAIA & 24 & 76,384 & 6.11 & 449.5 & 437.3 & 445.1 & 442.7 & 447.6 & 444.0 & \textbf{431.1} & 438.6\\
+\addlinespace[3pt]
+A100 & Codex & 8 & 50,912 & 1.34 & 690.4 & 644.9 & 638.3 & 642.5 & 637.8 & \textbf{630.2} & 649.0 & 644.9\\
+A100 & Codex & 12 & 38,176 & 1.12 & 1263.9 & 1168.3 & 1169.2 & 1171.8 & 1168.2 & \textbf{1168.1} & 1169.6 & 1168.3\\
+A100 & Codex & 12 & 50,912 & 1.32 & 1001.0 & 926.3 & \textbf{916.1} & 929.4 & 929.0 & 934.6 & 945.9 & 933.0\\
+A100 & Codex & 12 & 76,384 & 2.09 & 643.3 & \textbf{587.6} & 595.0 & 600.2 & 599.6 & 597.8 & 594.7 & 597.2\\
+A100 & Codex & 16 & 38,176 & 1.12 & 1637.4 & 1495.6 & \textbf{1492.1} & 1496.4 & 1496.1 & 1496.2 & 1503.6 & 1496.7\\
+A100 & Codex & 16 & 50,912 & 1.33 & 1312.4 & 1172.7 & 1163.6 & \textbf{1155.7} & 1172.1 & 1170.7 & 1206.1 & 1185.9\\
+A100 & Codex & 16 & 76,384 & 2.01 & 830.8 & 763.1 & 765.4 & 751.2 & 750.5 & 751.2 & 750.5 & \textbf{748.8}\\
+A100 & Codex & 24 & 38,176 & 1.14 & 2313.3 & 2013.0 & 2004.1 & 2008.2 & 2003.8 & 2008.2 & 2007.7 & \textbf{2003.5}\\
+A100 & Codex & 24 & 50,912 & 1.34 & 1861.8 & 1604.7 & 1585.1 & 1597.5 & 1601.4 & 1583.2 & 1612.2 & \textbf{1575.6}\\
+A100 & Codex & 24 & 76,384 & 2.07 & 1188.6 & 1024.4 & 1028.9 & 1030.4 & 1015.5 & 1012.4 & \textbf{1012.3} & 1027.8\\
+\addlinespace[3pt]
+\bottomrule\end{tabular*}\end{table}
+\noindent\footnotesize Continuum TTL uses the cold-prefill curve. Table $B=0$ uses the zero-batch column of the cost table. Pins first retains the Continuum timer and releases pins before preemption. Each row holds the session set, gaps and KV budget fixed across the eight policies. The longer replays have their own 16-agent controls.\par\normalsize
+\clearpage
+\section*{Concurrency sweep\quad 48 sessions per trace on v5e and v6e}
+\begin{table}[!ht]
+\centering
+\caption{Simulated mean JCT (s) over seeds 0, 2 and 3. Bold marks the lowest unrounded mean. $N$ is the agent limit, $K$ is the shared KV capacity in tokens and $\bar B$ is the mean running count at return under Continuum TTL.}
+\footnotesize\setlength{\tabcolsep}{2pt}\renewcommand{\arraystretch}{0.86}
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}llrrrrrrrrrrr@{}}
+\toprule
+Device & Trace & $N$ & $K$ & $\bar B$ & LRU & Continuum & Table & Current & Moving & Distribution & Lazy & Pins\\
+ & & & & & & TTL & $B=0$ & $B$ & average & & Release & first\\
+\midrule
+v5e & SWE & 8 & 50,912 & 1.89 & 822.5 & 679.3 & \textbf{668.7} & 673.9 & 673.7 & 671.7 & 704.5 & 683.7\\
+v5e & SWE & 12 & 38,176 & 1.55 & 1503.6 & 1304.4 & 1296.5 & 1304.1 & 1303.8 & \textbf{1292.3} & 1325.8 & 1303.6\\
+v5e & SWE & 12 & 50,912 & 2.07 & 1208.0 & 979.7 & \textbf{959.6} & 968.6 & 960.9 & 966.4 & 1024.3 & 985.0\\
+v5e & SWE & 16 & 38,176 & 1.59 & 1980.7 & 1673.6 & 1665.4 & \textbf{1654.9} & 1673.8 & 1656.3 & 1700.0 & 1672.6\\
+v5e & SWE & 16 & 50,912 & 2.09 & 1590.4 & 1254.7 & 1247.8 & \textbf{1235.7} & 1242.7 & 1244.5 & 1304.0 & 1268.7\\
+v5e & SWE & 24 & 38,176 & 1.53 & 2829.3 & 2327.2 & 2297.7 & 2301.0 & \textbf{2285.3} & 2324.9 & 2343.4 & 2311.3\\
+v5e & SWE & 24 & 50,912 & 2.07 & 2279.2 & 1765.4 & 1733.1 & \textbf{1716.0} & 1726.7 & 1729.2 & 1803.8 & 1753.6\\
+\addlinespace[3pt]
+v5e & GAIA & 8 & 50,912 & 1.89 & 209.3 & \textbf{206.3} & 206.4 & 207.6 & 208.0 & 207.7 & 207.7 & 206.4\\
+v5e & GAIA & 12 & 38,176 & 2.36 & 308.9 & 300.0 & \textbf{298.1} & 302.7 & 305.7 & 303.8 & 300.9 & 299.1\\
+v5e & GAIA & 12 & 50,912 & 2.86 & 262.1 & 255.4 & 255.3 & 255.8 & 255.8 & 257.0 & 256.9 & \textbf{254.0}\\
+v5e & GAIA & 16 & 38,176 & 2.61 & 388.6 & 382.6 & 387.2 & 389.7 & 389.7 & 391.5 & \textbf{371.9} & 380.8\\
+v5e & GAIA & 16 & 50,912 & 3.48 & 325.2 & 314.1 & \textbf{312.4} & 320.8 & 321.7 & 321.1 & 316.1 & 314.2\\
+v5e & GAIA & 24 & 38,176 & 2.59 & 561.3 & 559.1 & 550.2 & 555.9 & 552.5 & 560.9 & \textbf{512.2} & 553.9\\
+v5e & GAIA & 24 & 50,912 & 3.38 & 460.4 & 451.7 & 453.4 & 461.2 & 454.0 & 455.3 & \textbf{432.8} & 450.5\\
+\addlinespace[3pt]
+v5e & Codex & 8 & 50,912 & 1.33 & 429.6 & 381.6 & 381.2 & 381.9 & 383.7 & \textbf{379.4} & 391.4 & 381.1\\
+v5e & Codex & 12 & 38,176 & 1.11 & 728.3 & 660.8 & 661.5 & \textbf{659.6} & 659.8 & 659.9 & 664.8 & 660.7\\
+v5e & Codex & 12 & 50,912 & 1.34 & 627.7 & 555.4 & 555.7 & 551.0 & \textbf{550.9} & 551.9 & 572.6 & 553.6\\
+v5e & Codex & 16 & 38,176 & 1.12 & 948.9 & 849.8 & 849.8 & \textbf{845.9} & 851.6 & 850.5 & 855.3 & 848.4\\
+v5e & Codex & 16 & 50,912 & 1.36 & 824.8 & 702.0 & 703.7 & 706.1 & \textbf{699.9} & 706.2 & 728.0 & 701.4\\
+v5e & Codex & 24 & 38,176 & 1.13 & 1356.9 & 1145.4 & 1145.8 & \textbf{1142.7} & 1148.5 & 1147.8 & 1157.8 & 1145.4\\
+v5e & Codex & 24 & 50,912 & 1.32 & 1171.6 & 958.1 & \textbf{953.6} & 956.5 & 955.5 & 954.4 & 984.7 & 959.9\\
+\addlinespace[3pt]
+v6e & SWE & 8 & 50,912 & 1.74 & 473.9 & 421.6 & 414.6 & 416.1 & \textbf{414.3} & 417.3 & 433.3 & 419.6\\
+v6e & SWE & 12 & 38,176 & 1.53 & 883.6 & 794.6 & 789.1 & 796.6 & 790.8 & \textbf{789.0} & 799.8 & 800.3\\
+v6e & SWE & 12 & 50,912 & 2.02 & 707.9 & 608.8 & \textbf{604.7} & 605.4 & 608.2 & 605.6 & 622.9 & 609.4\\
+v6e & SWE & 12 & 76,384 & 3.29 & 564.6 & 463.9 & 456.3 & 459.7 & 456.4 & \textbf{453.9} & 488.1 & 463.1\\
+v6e & SWE & 16 & 38,176 & 1.60 & 1155.7 & 1020.4 & 1012.5 & 1012.5 & 1017.4 & \textbf{1011.8} & 1024.0 & 1020.4\\
+v6e & SWE & 16 & 50,912 & 2.15 & 921.2 & 784.6 & 786.9 & 776.8 & \textbf{774.5} & 778.1 & 799.8 & 783.3\\
+v6e & SWE & 16 & 76,384 & 3.55 & 745.5 & 596.4 & \textbf{583.9} & 589.0 & 584.0 & 585.9 & 633.9 & 596.6\\
+v6e & SWE & 24 & 38,176 & 1.69 & 1667.7 & 1423.6 & \textbf{1406.7} & 1407.0 & 1410.8 & 1409.3 & 1420.0 & 1417.6\\
+v6e & SWE & 24 & 50,912 & 2.32 & 1332.4 & 1099.4 & 1089.2 & \textbf{1077.0} & 1086.7 & 1090.7 & 1104.6 & 1097.5\\
+v6e & SWE & 24 & 76,384 & 3.81 & 1073.3 & 831.3 & 813.7 & 821.1 & 813.3 & \textbf{812.8} & 882.6 & 828.9\\
+\addlinespace[3pt]
+v6e & GAIA & 8 & 50,912 & 1.27 & 165.6 & 165.8 & 165.5 & 164.8 & 164.7 & \textbf{164.7} & 165.4 & 165.8\\
+v6e & GAIA & 12 & 38,176 & 1.79 & 196.9 & 200.4 & 199.7 & 199.7 & 200.1 & 199.9 & \textbf{195.1} & 199.6\\
+v6e & GAIA & 12 & 50,912 & 2.16 & 178.3 & 177.3 & \textbf{177.2} & 177.7 & 177.8 & 177.8 & 177.6 & 177.7\\
+v6e & GAIA & 12 & 76,384 & 2.26 & 167.6 & 167.4 & 167.2 & 167.6 & 167.5 & 167.3 & \textbf{166.6} & 167.4\\
+v6e & GAIA & 16 & 38,176 & 2.28 & 231.6 & 230.1 & 232.0 & \textbf{230.0} & 234.6 & 232.7 & 232.5 & 232.0\\
+v6e & GAIA & 16 & 50,912 & 2.91 & 200.3 & \textbf{198.2} & 199.9 & 201.5 & 201.8 & 201.3 & 204.2 & 200.1\\
+v6e & GAIA & 16 & 76,384 & 3.25 & 182.2 & 180.0 & 179.7 & 179.1 & \textbf{178.8} & 179.7 & 180.2 & 179.7\\
+v6e & GAIA & 24 & 38,176 & 2.52 & 319.3 & 325.2 & 321.0 & 328.6 & 331.9 & 330.6 & \textbf{303.0} & 326.0\\
+v6e & GAIA & 24 & 50,912 & 3.59 & 270.9 & 266.9 & \textbf{259.5} & 266.0 & 267.7 & 260.9 & 262.8 & 264.3\\
+v6e & GAIA & 24 & 76,384 & 4.93 & 228.5 & 221.7 & 221.7 & \textbf{219.7} & 222.1 & 220.9 & 221.7 & 220.3\\
+\addlinespace[3pt]
+v6e & Codex & 8 & 50,912 & 1.38 & 252.9 & 230.7 & \textbf{229.7} & 231.8 & 232.9 & 232.3 & 237.9 & 231.1\\
+v6e & Codex & 12 & 38,176 & 1.11 & 431.2 & 399.9 & 398.7 & 399.5 & \textbf{398.4} & 398.5 & 399.3 & 399.1\\
+v6e & Codex & 12 & 50,912 & 1.39 & 367.7 & 337.4 & \textbf{333.3} & 336.3 & 336.8 & 336.2 & 343.1 & 340.3\\
+v6e & Codex & 12 & 76,384 & 2.18 & 282.4 & 250.2 & 248.8 & 248.7 & 250.0 & 250.0 & 259.4 & \textbf{247.3}\\
+v6e & Codex & 16 & 38,176 & 1.12 & 561.3 & 509.9 & \textbf{509.8} & 513.0 & 513.3 & 511.5 & 513.2 & 510.0\\
+v6e & Codex & 16 & 50,912 & 1.39 & 485.7 & 429.7 & 429.1 & 431.7 & 432.5 & 432.6 & 439.3 & \textbf{425.4}\\
+v6e & Codex & 16 & 76,384 & 2.20 & 368.3 & 318.7 & 322.4 & \textbf{318.0} & 320.3 & 320.7 & 332.5 & 322.8\\
+v6e & Codex & 24 & 38,176 & 1.12 & 806.8 & 697.9 & 701.1 & 696.6 & 696.4 & \textbf{696.4} & 698.6 & 698.9\\
+v6e & Codex & 24 & 50,912 & 1.40 & 687.9 & \textbf{581.5} & 591.5 & 586.2 & 583.1 & 588.5 & 595.4 & 581.9\\
+v6e & Codex & 24 & 76,384 & 2.17 & 528.6 & 435.7 & 437.6 & 438.2 & 434.9 & 433.8 & 452.9 & \textbf{431.9}\\
+\addlinespace[3pt]
+\bottomrule\end{tabular*}\end{table}
+\noindent\footnotesize Continuum TTL uses the cold-prefill curve. Table $B=0$ uses the zero-batch column of the cost table. Pins first retains the Continuum timer and releases pins before preemption. Each row holds the session set, gaps and KV budget fixed across the eight policies. The longer replays have their own 16-agent controls.\par\normalsize
+\clearpage
+\section*{Concurrency sweep\quad 144 SWE-bench, 93 GAIA and 144 Codex sessions on the A100 and v6e}
+\begin{table}[!ht]
+\centering
+\caption{Simulated mean JCT (s) over seeds 0, 2 and 3. Bold marks the lowest unrounded mean. $N$ is the agent limit, $K$ is the shared KV capacity in tokens and $\bar B$ is the mean running count at return under Continuum TTL.}
+\footnotesize\setlength{\tabcolsep}{2pt}\renewcommand{\arraystretch}{0.86}
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}llrrrrrrrrrrr@{}}
+\toprule
+Device & Trace & $N$ & $K$ & $\bar B$ & LRU & Continuum & Table & Current & Moving & Distribution & Lazy & Pins\\
+ & & & & & & TTL & $B=0$ & $B$ & average & & Release & first\\
+\midrule
+A100 & SWE & 16 & 50,912 & 2.08 & 2240.3 & 2003.9 & 1981.4 & 1995.5 & 1981.5 & \textbf{1977.4} & 1987.7 & 2006.8\\
+A100 & SWE & 16 & 101,824 & 5.14 & 1307.8 & 984.4 & 962.6 & 965.6 & \textbf{961.3} & 967.9 & 988.1 & 983.4\\
+A100 & SWE & 16 & 152,736 & 8.06 & 1066.7 & 760.6 & 739.2 & \textbf{712.3} & 716.1 & 714.0 & 726.5 & 762.1\\
+A100 & SWE & 32 & 50,912 & 2.19 & 4328.3 & 3813.0 & 3812.6 & \textbf{3763.7} & 3789.3 & 3780.4 & 3789.8 & 3836.6\\
+A100 & SWE & 32 & 101,824 & 5.50 & 2538.8 & 1885.9 & 1853.3 & 1850.3 & 1849.6 & \textbf{1846.6} & 1894.1 & 1879.0\\
+A100 & SWE & 32 & 152,736 & 8.75 & 2153.7 & 1416.1 & 1371.1 & \textbf{1353.2} & 1356.7 & 1356.3 & 1387.2 & 1411.9\\
+A100 & SWE & 48 & 50,912 & 2.28 & 6330.4 & 5444.9 & 5415.7 & 5421.1 & 5416.5 & 5407.0 & \textbf{5393.7} & 5452.4\\
+A100 & SWE & 48 & 101,824 & 5.75 & 3692.6 & 2702.4 & \textbf{2647.2} & 2656.5 & 2663.3 & 2672.3 & 2703.6 & 2699.4\\
+A100 & SWE & 48 & 152,736 & 9.09 & 3136.7 & 2013.7 & 1951.7 & \textbf{1928.4} & 1931.2 & 1935.0 & 1992.9 & 2008.5\\
+\addlinespace[3pt]
+A100 & GAIA & 16 & 50,912 & 3.73 & 473.8 & 500.4 & 491.2 & 508.7 & 509.8 & 507.0 & \textbf{461.7} & 499.1\\
+A100 & GAIA & 16 & 101,824 & 6.68 & 294.2 & 284.1 & 285.6 & \textbf{281.5} & 283.3 & 283.5 & 283.4 & 284.8\\
+A100 & GAIA & 16 & 152,736 & 6.76 & 252.9 & 252.8 & 252.6 & 251.7 & 251.8 & 251.6 & \textbf{248.8} & 252.8\\
+A100 & GAIA & 32 & 50,912 & 3.58 & 870.8 & 1018.5 & 1021.5 & 1034.5 & 1001.1 & 1009.2 & \textbf{818.0} & 1012.1\\
+A100 & GAIA & 32 & 101,824 & 8.38 & 526.9 & 493.8 & 490.8 & 493.6 & 494.0 & 498.0 & \textbf{479.0} & 494.8\\
+A100 & GAIA & 32 & 152,736 & 12.63 & 435.5 & 396.5 & 397.7 & 372.7 & 372.3 & 371.8 & \textbf{366.5} & 396.7\\
+A100 & GAIA & 48 & 50,912 & 3.84 & 1212.7 & 1382.7 & 1432.4 & 1449.6 & 1410.6 & 1414.4 & \textbf{1113.8} & 1357.5\\
+A100 & GAIA & 48 & 101,824 & 8.17 & 731.0 & 695.2 & 687.4 & 689.2 & 693.6 & 700.2 & \textbf{649.4} & 676.9\\
+A100 & GAIA & 48 & 152,736 & 13.64 & 610.9 & 530.5 & 533.3 & 503.1 & 507.9 & 503.0 & \textbf{495.2} & 530.2\\
+\addlinespace[3pt]
+A100 & Codex & 16 & 50,912 & 1.35 & 1402.3 & 1315.9 & 1316.5 & \textbf{1306.2} & 1315.3 & 1314.6 & 1328.6 & 1316.6\\
+A100 & Codex & 16 & 101,824 & 3.21 & 712.8 & 643.6 & 637.8 & 641.2 & \textbf{637.1} & 639.7 & 637.2 & 639.4\\
+A100 & Codex & 16 & 152,736 & 5.44 & 559.3 & 462.3 & 464.9 & 461.2 & 461.2 & \textbf{460.8} & 467.7 & 465.8\\
+A100 & Codex & 32 & 50,912 & 1.34 & 2735.0 & 2525.9 & 2514.0 & 2519.6 & 2529.7 & 2529.2 & 2566.0 & \textbf{2506.6}\\
+A100 & Codex & 32 & 101,824 & 3.20 & 1385.8 & 1212.2 & \textbf{1202.1} & 1219.8 & 1224.2 & 1218.8 & 1225.1 & 1225.7\\
+A100 & Codex & 32 & 152,736 & 5.45 & 1087.1 & 883.9 & 889.6 & 879.1 & 878.1 & \textbf{875.2} & 909.5 & 889.6\\
+A100 & Codex & 48 & 50,912 & 1.34 & 4047.2 & 3603.6 & 3584.5 & 3580.6 & 3583.9 & \textbf{3564.6} & 3629.2 & 3606.3\\
+A100 & Codex & 48 & 101,824 & 3.22 & 2025.4 & \textbf{1709.2} & 1734.1 & 1733.2 & 1735.3 & 1709.4 & 1735.6 & 1743.9\\
+A100 & Codex & 48 & 152,736 & 5.39 & 1583.8 & 1259.3 & 1264.3 & \textbf{1239.3} & 1263.6 & 1256.7 & 1276.2 & 1267.6\\
+\addlinespace[3pt]
+v6e & SWE & 16 & 50,912 & 2.03 & 946.2 & 812.7 & \textbf{797.5} & 800.4 & 804.3 & 800.9 & 826.1 & 809.8\\
+v6e & SWE & 16 & 101,824 & 5.05 & 706.4 & 540.3 & 524.1 & \textbf{517.8} & 519.4 & 519.8 & 579.0 & 540.2\\
+v6e & SWE & 16 & 152,736 & 7.32 & 598.4 & 475.7 & 463.3 & \textbf{451.4} & 453.1 & 452.0 & 484.4 & 473.4\\
+v6e & SWE & 32 & 50,912 & 2.11 & 1861.2 & 1577.1 & \textbf{1556.0} & 1567.6 & 1559.3 & 1562.0 & 1599.5 & 1583.7\\
+v6e & SWE & 32 & 101,824 & 5.36 & 1393.2 & 1030.4 & 1000.4 & 993.3 & 997.5 & \textbf{992.5} & 1126.9 & 1024.9\\
+v6e & SWE & 32 & 152,736 & 8.65 & 1280.3 & 898.5 & 874.9 & \textbf{851.4} & 851.9 & 852.9 & 971.1 & 899.2\\
+v6e & SWE & 48 & 50,912 & 2.23 & 2739.9 & 2289.2 & 2260.4 & 2257.6 & \textbf{2254.6} & 2257.2 & 2302.2 & 2290.2\\
+v6e & SWE & 48 & 101,824 & 5.55 & 2038.0 & 1479.9 & 1442.1 & \textbf{1433.5} & 1436.6 & 1437.8 & 1615.3 & 1474.1\\
+v6e & SWE & 48 & 152,736 & 8.96 & 1867.6 & 1288.2 & 1239.1 & 1222.1 & \textbf{1217.5} & 1223.1 & 1383.9 & 1286.6\\
+\addlinespace[3pt]
+v6e & GAIA & 16 & 50,912 & 3.04 & 209.7 & \textbf{207.1} & 207.4 & 208.8 & 210.1 & 210.2 & 209.4 & 208.9\\
+v6e & GAIA & 16 & 101,824 & 3.63 & 176.2 & 176.4 & 175.9 & 175.9 & 175.9 & 175.8 & \textbf{174.6} & 176.4\\
+v6e & GAIA & 16 & 152,736 & 3.47 & 169.9 & 169.8 & 169.8 & 169.7 & 169.8 & 169.8 & \textbf{168.4} & 169.8\\
+v6e & GAIA & 32 & 50,912 & 3.80 & 369.1 & 379.7 & 369.8 & 392.9 & 383.3 & 400.6 & \textbf{352.6} & 374.6\\
+v6e & GAIA & 32 & 101,824 & 7.91 & 279.2 & 265.6 & 266.2 & 262.7 & 262.7 & \textbf{262.4} & 269.4 & 265.6\\
+v6e & GAIA & 32 & 152,736 & 10.42 & 245.5 & 237.1 & 237.4 & 231.1 & 232.8 & 232.3 & \textbf{230.7} & 236.3\\
+v6e & GAIA & 48 & 50,912 & 3.42 & 514.8 & 568.0 & 546.6 & 579.2 & 573.7 & 571.3 & \textbf{481.3} & 578.4\\
+v6e & GAIA & 48 & 101,824 & 9.16 & 388.8 & 359.3 & 358.4 & 358.3 & 357.9 & \textbf{357.3} & 364.5 & 358.7\\
+v6e & GAIA & 48 & 152,736 & 13.23 & 352.3 & 323.4 & 323.6 & 311.1 & \textbf{310.4} & 310.4 & 313.0 & 323.1\\
+\addlinespace[3pt]
+v6e & Codex & 16 & 50,912 & 1.42 & 521.1 & 480.6 & 477.2 & 479.1 & \textbf{476.7} & 481.4 & 487.5 & 479.7\\
+v6e & Codex & 16 & 101,824 & 3.40 & 348.7 & 303.3 & 304.4 & 302.0 & \textbf{301.1} & 301.4 & 321.0 & 301.8\\
+v6e & Codex & 16 & 152,736 & 5.50 & 310.4 & 261.1 & 261.0 & 257.8 & \textbf{257.4} & 258.1 & 278.5 & 260.9\\
+v6e & Codex & 32 & 50,912 & 1.42 & 1040.0 & 937.1 & 935.1 & 933.8 & \textbf{932.3} & 933.7 & 951.3 & 939.7\\
+v6e & Codex & 32 & 101,824 & 3.39 & 687.2 & \textbf{583.2} & 586.0 & 584.0 & 585.2 & 583.9 & 620.2 & 584.8\\
+v6e & Codex & 32 & 152,736 & 5.54 & 606.7 & 501.4 & 504.3 & \textbf{496.0} & 497.7 & 499.7 & 533.9 & 501.4\\
+v6e & Codex & 48 & 50,912 & 1.41 & 1545.2 & 1364.2 & 1360.3 & 1358.4 & 1356.8 & \textbf{1355.0} & 1386.8 & 1359.0\\
+v6e & Codex & 48 & 101,824 & 3.37 & 1011.0 & 838.0 & 843.5 & 837.0 & \textbf{835.4} & 839.7 & 891.7 & 837.9\\
+v6e & Codex & 48 & 152,736 & 5.52 & 888.3 & 720.4 & 719.1 & 712.3 & 713.6 & \textbf{711.3} & 765.5 & 718.7\\
+\addlinespace[3pt]
+\bottomrule\end{tabular*}\end{table}
+\noindent\footnotesize Continuum TTL uses the cold-prefill curve. Table $B=0$ uses the zero-batch column of the cost table. Pins first retains the Continuum timer and releases pins before preemption. Each row holds the session set, gaps and KV budget fixed across the eight policies. The longer replays have their own 16-agent controls.\par\normalsize
+\end{document}
