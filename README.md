@@ -19,14 +19,10 @@ Instructor · Dr. Kaoutar El Maghraoui
 
 ### Contribution Statements
 
-The areas above summarize project roles. Each member's own two-to-four-sentence statement is pending.
-
 - **Edward Zhang** — pending. [Earlier scheduler experiments](results/dashboard/recent_table.csv)
-- **Nikolaos Balassis** — pending. [Matched runs](docs/MATCHED.md) and [scaling](docs/SCALING32.md)
+- **Nikolaos Balassis** — Unified the GPU and TPU scheduler and implemented pins-first release. Ran [matched hardware benchmarks](docs/MATCHED.md) and [simulations varying agent count and KV cache capacity](docs/SCALING32.md).
 - **Zoe Li** — pending. [A100 archive](docs/CAMPAIGN.md#a100-hardware)
-- **Radoslav Kolev** — Worked alongside Niko to implement Continuum Cost model TTL on GPU and TPU. Designed the experiments to investigate original question of porting Continuum to TPU.
--
-   [Experiment setup](#2-model-and-setup)
+- **Radoslav Kolev** — Worked alongside Niko to implement Continuum Cost model TTL on GPU and TPU. Designed the experiments to investigate original question of porting Continuum to TPU. [Experiment setup](#2-model-and-setup)
 
 ## Submission Links
 
