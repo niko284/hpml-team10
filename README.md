@@ -203,7 +203,7 @@ The [hardware protocol](docs/MATCHED.md) compares six greedy outputs against a s
 
 ## 9. AI Use Disclosure
 
-Yes. ChatGPT (Codex) assisted with experiment scripts and debugging, run reconciliation, quantitative analysis, plotting, and drafting and revising parts of the report, including the results and interpretation. Automated checks compared the reported metrics with archived runs and regenerated the tables and figures.
+Yes. ChatGPT (Codex) and Claude assisted with experiment scripts and debugging, run reconciliation, scripts for computing metrics and plotting. Automated checks compared the reported metrics with archived runs and regenerated the tables and figures.
 
 ## 10. License and Citation
 
